@@ -235,11 +235,38 @@ class TestRunPatch(_Base):
     def test_matching_capability_cache_is_not_reprobed(self):
         _set_toggle("off")
         config.cli_detection_file.write_text(json.dumps(
-            {"cli_jar": "CLI-b.jar", "unsigned": False, "riplib": False, "striplibs": False}
+            {"cli_jar": "CLI-b.jar", "unsigned": False, "riplib": False, "striplibs": False, "bytecode_mode": False}
         ))
         _, cmds, probe = self._run(self._cfg("CLI-b.jar"))
         probe.assert_not_called()
         self.assertEqual(len(cmds), 1)
+
+    @NEED_KEYTOOL
+    def test_bytecode_mode_flag_omitted_when_cli_rejects_it(self):
+        _set_toggle("off")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": False}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertFalse([a for a in cmds[0] if a.startswith("--bytecode-mode")])
+
+    @NEED_KEYTOOL
+    def test_bytecode_mode_flag_passed_when_cli_supports_it(self):
+        _set_toggle("off")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": True}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertIn("--bytecode-mode=STRIP_FAST", cmds[0])
+
+    @NEED_KEYTOOL
+    def test_cache_without_bytecode_mode_key_is_reprobed(self):
+        _set_toggle("off")
+        config.cli_detection_file.write_text(json.dumps(
+            {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False}
+        ))
+        fresh = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": True}
+        _, cmds, probe = self._run(self._cfg("CLI-b.jar"), probe_result=fresh)
+        probe.assert_called_once_with(self.tmp / "CLI-b.jar")
+        self.assertIn("--bytecode-mode=STRIP_FAST", cmds[0])
 
     def test_on_signing_temp_dir_is_removed_after_run(self):
         _set_toggle("on")

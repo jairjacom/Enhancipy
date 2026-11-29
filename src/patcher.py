@@ -338,7 +338,8 @@ class PatcherEngine:
 
         # Signing args
         caps = config.get_cli_capabilities()
-        if caps.get("cli_jar") != cfg.cli_jar.name:
+        # A cache written before bytecode_mode was tracked is re-probed too.
+        if caps.get("cli_jar") != cfg.cli_jar.name or "bytecode_mode" not in caps:
             caps = assets_mgr.detect_cli_capabilities(cfg.cli_jar)
         try:
             signing_args, signing_tmp = self._signing_args(caps)
@@ -362,9 +363,10 @@ class PatcherEngine:
                 lib_args = [f"--rip-lib={arch}"]
         cmd.extend(lib_args)
 
-        # Bytecode mode args
+        # Bytecode mode args (Morphe CLI before 2.5.0-dev.2 only; later CLIs
+        # reject the option as unknown)
         bytecode_args = []
-        if cfg.patches_file.suffix == ".mpp":
+        if cfg.patches_file.suffix == ".mpp" and caps.get("bytecode_mode"):
             bytecode_args = ["--bytecode-mode=STRIP_FAST"]
             cmd.extend(bytecode_args)
 
