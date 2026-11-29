@@ -671,7 +671,7 @@ class TestParallelAria2cDownload(unittest.TestCase):
         """assets.download_assets with aria2c => both files, both gauges."""
         with ConfigGuard():
             config.set("DISABLE_NETWORK_ACCELERATION", "off")
-        with FakeAria2cGuard(size=100):
+        with FakeAria2cGuard(size=100) as fake:
             with ConfigGuard(), tempfile.TemporaryDirectory() as td:
                 mgr = AssetsManager(workspace_dir=Path(td))
                 info = AssetReleaseInfo(
@@ -686,6 +686,17 @@ class TestParallelAria2cDownload(unittest.TestCase):
                 )
                 progress = []
                 started = []
+
+                # One fake download alone, measured under the same machine load:
+                # a sequential CLI+Patches run costs at least twice this.
+                import subprocess
+
+                t0 = time.time()
+                subprocess.run(
+                    [str(fake.dir / "aria2c"), f"--dir={td}", "--out=probe"],
+                    capture_output=True,
+                )
+                single = time.time() - t0
 
                 t0 = time.time()
                 result = mgr.download_assets(
@@ -706,9 +717,8 @@ class TestParallelAria2cDownload(unittest.TestCase):
                 # Both files streamed progress at the same time
                 self.assertIn("CLI-v2.jar", {p[0] for p in progress})
                 self.assertIn("Patches-v1.jar", {p[0] for p in progress})
-                # Fake aria2c sleeps 0.4s+0.2s sequentially per file; running
-                # simultaneously should be faster than 2x the sequential time.
-                self.assertLess(elapsed, 1.2)
+                # Running both at once must beat running them back to back.
+                self.assertLess(elapsed, 2 * single)
 
 
 class TestBatchModalUI(unittest.TestCase):

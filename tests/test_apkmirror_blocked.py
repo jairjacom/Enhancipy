@@ -433,8 +433,15 @@ class TestBrowserHandoffEndToEnd(unittest.TestCase):
                     self.assertTrue(
                         await _wait_for(lambda: isinstance(app.screen, DownloadProgressModal), pilot)
                     )
+                    # PatchSelectScreen reports missing patch metadata with a dialog
+                    # pushed from its on_mount, so it may already be covered by the
+                    # time we poll. Reaching it is what this flow must guarantee.
                     self.assertTrue(
-                        await _wait_for(lambda: isinstance(app.screen, PatchSelectScreen), pilot, 30)
+                        await _wait_for(
+                            lambda: any(isinstance(s, PatchSelectScreen) for s in app.screen_stack),
+                            pilot,
+                            30,
+                        )
                     )
                     return app.selected_app["apk_path"]
 
