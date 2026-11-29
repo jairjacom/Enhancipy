@@ -1,5 +1,19 @@
 # EnhanciPy Changelog
 
+## [v1.10.0] — old Twitter and new X patches kept apart
+
+### Added
+
+- **Old Twitter and new X patches, kept apart.** crimera/piko now puts patches
+  for the old Twitter app and the new X app in one bundle, so the patch list
+  mixed both and you could not tell which belonged where. When a bundle
+  contains both, the list now shows one family at a time. The Family button
+  (or F) switches between Legacy and NewX, and Recommended, Select All and
+  Deselect All only touch the family you are viewing. Patches that work with
+  both apps show up in both lists. Patch details are read when the bundle is
+  downloaded, so a bundle you already have lists shared patches only under
+  Legacy until the next update.
+
 ## [v1.9.0] — browser download when APKMirror blocks an app
 
 ### Added

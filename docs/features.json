@@ -43,6 +43,14 @@
       "requires": ["install-access"]
     },
     {
+      "id": "patch-families",
+      "title": "Old Twitter and new X patches, kept apart",
+      "since": "v1.10.0",
+      "category": "patching",
+      "summary": "When one patch bundle mixes patches for the old Twitter app and the new X app (crimera/piko does), the patch list shows one family at a time. Switch with the Family button and Recommended, Select All and Deselect All only touch the family you are viewing.",
+      "requires": []
+    },
+    {
       "id": "manage-sources",
       "title": "Manage Sources",
       "since": "v1.7.0",
