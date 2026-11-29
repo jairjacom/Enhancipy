@@ -192,12 +192,20 @@ class ConfigManager:
                 return json.loads(self.cli_detection_file.read_text(encoding="utf-8"))
             except Exception:
                 pass
-        return {"unsigned": False, "riplib": False, "striplibs": False}
+        return {"unsigned": False, "riplib": False, "striplibs": False, "bytecode_mode": False}
 
-    def save_cli_capabilities(self, cli_jar_name: str, unsigned: bool, riplib: bool, striplibs: bool) -> None:
+    def save_cli_capabilities(
+        self, cli_jar_name: str, unsigned: bool, riplib: bool, striplibs: bool, bytecode_mode: bool = False
+    ) -> None:
         """Save CLI capability detection for the named CLI jar."""
         try:
-            data = {"cli_jar": cli_jar_name, "unsigned": unsigned, "riplib": riplib, "striplibs": striplibs}
+            data = {
+                "cli_jar": cli_jar_name,
+                "unsigned": unsigned,
+                "riplib": riplib,
+                "striplibs": striplibs,
+                "bytecode_mode": bytecode_mode,
+            }
             self.cli_detection_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
         except Exception:
             pass

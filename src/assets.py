@@ -975,6 +975,7 @@ class AssetsManager:
         unsigned = False
         riplib = False
         striplibs = False
+        bytecode_mode = False
 
         if cli_jar.exists() and shutil.which("java"):
             code, out, err = run_command(["java", "-jar", str(cli_jar), "patch", "--help"], timeout=20)
@@ -985,9 +986,17 @@ class AssetsManager:
                 riplib = True
             if "--striplibs" in full_out:
                 striplibs = True
+            if "--bytecode-mode" in full_out:
+                bytecode_mode = True
 
-        config.save_cli_capabilities(cli_jar.name, unsigned, riplib, striplibs)
-        return {"cli_jar": cli_jar.name, "unsigned": unsigned, "riplib": riplib, "striplibs": striplibs}
+        config.save_cli_capabilities(cli_jar.name, unsigned, riplib, striplibs, bytecode_mode)
+        return {
+            "cli_jar": cli_jar.name,
+            "unsigned": unsigned,
+            "riplib": riplib,
+            "striplibs": striplibs,
+            "bytecode_mode": bytecode_mode,
+        }
 
     # --- Patches JSON Parsing ---
 
