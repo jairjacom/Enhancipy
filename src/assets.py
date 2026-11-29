@@ -1081,6 +1081,11 @@ class AssetsManager:
                     entry["descriptions"][name] = desc
                     entry["options"].extend(parsed_options)
 
+                    real_versions = [v for v in versions if v and v.lower() != "any"]
+                    if real_versions:
+                        pv = entry.setdefault("patchVersions", {})
+                        pv[name] = sorted(set(pv.get(name, [])) | set(real_versions))
+
             result_list = list(packages_map.values())
             target_file.parent.mkdir(parents=True, exist_ok=True)
             target_file.write_text(json.dumps(result_list, indent=2), encoding="utf-8")
@@ -1186,6 +1191,9 @@ class AssetsManager:
             desc = "No description available"
             enabled = True
             comp_pkgs = []
+            pkg_versions: Dict[str, List[str]] = {}
+            cur_pkg: Optional[str] = None
+            in_versions = False
 
             for line in lines:
                 if line.startswith("Name:"):
@@ -1196,8 +1204,15 @@ class AssetsManager:
                     enabled = (line.split(":", 1)[1].strip().lower() == "true")
                 elif line.startswith("Package name:"):
                     p = line.split(":", 1)[1].strip()
+                    cur_pkg, in_versions = (p or None), False
                     if p:
                         comp_pkgs.append(p)
+                elif line.startswith("Compatible versions:"):
+                    in_versions = True
+                elif line.startswith("Version codes:"):
+                    in_versions = False
+                elif in_versions and cur_pkg and ":" not in line and line.lower() != "any":
+                    pkg_versions.setdefault(cur_pkg, []).append(line)
 
             if not patch_name:
                 continue
@@ -1226,6 +1241,9 @@ class AssetsManager:
                 entry["descriptions"][patch_name] = desc
                 if options:
                     entry["options"].extend(options)
+                if pkg_versions.get(pkg_name):
+                    pv = entry.setdefault("patchVersions", {})
+                    pv[patch_name] = sorted(set(pv.get(patch_name, [])) | set(pkg_versions[pkg_name]))
 
         result_list = list(packages_map.values())
         target_file.parent.mkdir(parents=True, exist_ok=True)
