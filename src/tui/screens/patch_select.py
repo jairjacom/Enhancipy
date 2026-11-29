@@ -19,6 +19,7 @@ from src.tui.widgets.pan_scroll import PanScroll
 from src.assets import assets_mgr
 from src.config import config
 from src.theme import palette
+from src.patch_family import LEGACY, NEWX, split_families
 from src.patches import patches_mgr
 from src.tui.screens.base import BaseScreen
 from src.tui.widgets.dialogs import MessageDialog, PatchDescriptionDialog
@@ -112,6 +113,7 @@ class PatchSelectScreen(BaseScreen):
         ("r", "select_recommended", "Recommended"),
         ("a", "select_all", "Select All"),
         ("d", "deselect_all", "Deselect All"),
+        ("f", "toggle_family", "Family"),
         ("n", "next", "Next: Options"),
         ("b", "back", "Back"),
         ("escape", "back", "Back"),
@@ -124,6 +126,10 @@ class PatchSelectScreen(BaseScreen):
         self.enabled_patches: Set[str] = set()
         self.patch_descriptions: Dict[str, str] = {}
         self.patch_options: List[Dict[str, Any]] = []
+        self._every_patch: List[Dict[str, Any]] = []
+        self.families: Dict[str, List[str]] = {}
+        self.family: Optional[str] = None
+        self._family_enabled: Dict[str, Set[str]] = {}
 
     def compose_content(self) -> ComposeResult:
         app_info = getattr(self.app, "selected_app", {})
@@ -142,6 +148,7 @@ class PatchSelectScreen(BaseScreen):
                 yield Button("⚡ Recommended [R]", id="btn-rec", classes="btn-primary")
                 yield Button("✅ Select All [A]", id="btn-all")
                 yield Button("❌ Deselect All [D]", id="btn-none")
+                yield Button("🔀 Family [F]", id="btn-family")
             with ButtonBar():
                 yield Button("🚀 Next: Options [N]", id="btn-next", classes="btn-primary")
                 yield Button("🔙 Back [B]", id="btn-back", classes="btn-secondary")
@@ -206,6 +213,7 @@ class PatchSelectScreen(BaseScreen):
         descriptions: Dict[str, str] = {}
         options: List[Dict[str, Any]] = []
         seen_opts = set()
+        patch_versions: Dict[str, List[str]] = {}
         for item in app_entries:
             patches = item.get("patches", {}) or {}
             for name in patches.get("recommended", []) or []:
@@ -216,6 +224,7 @@ class PatchSelectScreen(BaseScreen):
                     opt.append(name)
             for k, v in (item.get("descriptions") or {}).items():
                 descriptions.setdefault(k, v)
+            patch_versions.update(item.get("patchVersions") or {})
             for o in item.get("options", []) or []:
                 okey = (o.get("patchName"), o.get("key"))
                 if okey not in seen_opts:
@@ -227,18 +236,56 @@ class PatchSelectScreen(BaseScreen):
 
         # Load saved enabled patches or default to recommended
         saved_enabled = patches_mgr.get_enabled_patches_for_pkg(source_name, pkg_name, meta_list)
-        self.enabled_patches = saved_enabled if saved_enabled else set(rec)
+        start = saved_enabled if saved_enabled else set(rec)
 
-        # Assemble list
         all_p = []
         for p in rec:
             all_p.append({"name": p, "recommended": True})
         for p in opt:
             if p not in rec:
                 all_p.append({"name": p, "recommended": False})
+        self._every_patch = sorted(all_p, key=lambda x: (not x["recommended"], x["name"]))
 
-        self.all_patches = sorted(all_p, key=lambda x: (not x["recommended"], x["name"]))
+        # A bundle mixing legacy Twitter and NewX patches: show one family at a
+        # time so patches for the other app line are never applied by accident.
+        self.families = split_families([p["name"] for p in self._every_patch], patch_versions)
+        self.family = None
+        self._family_enabled = {}
+        if self.families:
+            legacy_only = set(self.families[LEGACY]) - set(self.families[NEWX])
+            newx_only = set(self.families[NEWX]) - set(self.families[LEGACY])
+            self.family = NEWX if len(saved_enabled & newx_only) > len(saved_enabled & legacy_only) else LEGACY
+        self._apply_family()
+
+        members = {p["name"] for p in self.all_patches}
+        self.enabled_patches = (start & members) or {p["name"] for p in self.all_patches if p["recommended"]}
         self.filter_and_display()
+
+    def _apply_family(self) -> None:
+        """Restrict the visible patch list to the active family (if any)."""
+        if self.family:
+            members = set(self.families[self.family])
+            self.all_patches = [p for p in self._every_patch if p["name"] in members]
+        else:
+            self.all_patches = list(self._every_patch)
+        try:
+            btn = self.query_one("#btn-family", Button)
+            btn.display = bool(self.families)
+            if self.family:
+                btn.label = f"🔀 Target: {self.family} [F]"
+        except Exception:
+            pass
+
+    def action_toggle_family(self) -> None:
+        if not self.family:
+            return
+        self._family_enabled[self.family] = set(self.enabled_patches)
+        self.family = NEWX if self.family == LEGACY else LEGACY
+        self._apply_family()
+        self.enabled_patches = self._family_enabled.get(self.family) or {
+            p["name"] for p in self.all_patches if p["recommended"]
+        }
+        self.filter_and_display(self.query_one("#search-patches", Input).value)
 
     def filter_and_display(self, query: str = "") -> None:
         """Filter patch list by search string and populate ListView."""
@@ -255,8 +302,9 @@ class PatchSelectScreen(BaseScreen):
         tot_enabled = len(self.enabled_patches)
         tot_all = len(self.all_patches)
         try:
+            prefix = f"[bold $enh-accent]{self.family}[/] · " if self.family else ""
             self.query_one("#patch-count-label", Label).update(
-                f"Enabled: [bold $enh-accent]{tot_enabled}[/] / {tot_all} patches"
+                f"{prefix}Enabled: [bold $enh-accent]{tot_enabled}[/] / {tot_all} patches"
             )
         except Exception:
             pass
@@ -341,6 +389,8 @@ class PatchSelectScreen(BaseScreen):
             self.action_select_all()
         elif btn_id == "btn-none":
             self.action_deselect_all()
+        elif btn_id == "btn-family":
+            self.action_toggle_family()
         elif btn_id == "btn-next":
             self.action_next()
         elif btn_id == "btn-back":

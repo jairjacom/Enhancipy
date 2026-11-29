@@ -24,6 +24,7 @@ you allow it, installs the result. You never leave Termux.
 | --- | --- | --- | --- |
 | **Patch Android apps in Termux** | Pick an app, a version and the patches you want, then patch and sign it, all from a terminal UI on your phone. | Nothing extra | v1.0.0 |
 | **Install it for you** | Install the patched app through root or Shizuku (rish), including a prompt to resolve version-downgrade conflicts. | Root or Shizuku | v1.0.0 |
+| **Old Twitter and new X patches, kept apart** | When one patch bundle mixes patches for the old Twitter app and the new X app (crimera/piko does), the patch list shows one family at a time. Switch with the Family button and Recommended, Select All and Deselect All only touch the family you are viewing. | Nothing extra | v1.10.0 |
 
 ### Sources
 
