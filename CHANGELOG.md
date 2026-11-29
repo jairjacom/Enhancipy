@@ -1,5 +1,15 @@
 # EnhanciPy Changelog
 
+## [v1.10.1] — patching works with the newest Morphe patcher
+
+### Fixed
+
+- **Patching failed right away with the newest patcher.** Patch sources that
+  use the Morphe patcher (Piko included) stopped with "Unknown option" the
+  moment patching started, because the newest patcher no longer accepts one
+  of the settings EnhanciPy always sent. EnhanciPy now checks what the
+  installed patcher accepts and only sends the setting when it is supported.
+
 ## [v1.10.0] — old Twitter and new X patches kept apart
 
 ### Added
