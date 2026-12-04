@@ -102,6 +102,48 @@ class TestMountScript(unittest.TestCase):
         self.run_script(str(self.ws), str(self.patched))
         self.assertNotIn("1.0 installed", self.log())
 
+    def test_stock_apk_override_used_when_not_in_workspace(self):
+        """Imported APKs live outside apps/<App>/; Python passes the exact file."""
+        (self.apps / "1.0.apk").unlink()
+        imported = self.tmp / "Download" / "yt.apk"
+        imported.parent.mkdir()
+        imported.write_text("imported-stock")
+        r = self.run_script(str(self.ws), str(self.patched), str(imported))
+        self.assertEqual(r.returncode, 0, self.log() + r.stderr)
+        self.assertIn("1.0 installed", self.log())
+
+    def test_missing_stock_but_app_installed_mounts_with_clear_log(self):
+        (self.apps / "1.0.apk").unlink()
+        (self.sb / "installed").write_text("")
+        (self.tmp / "bin" / "dumpsys").write_text('#!/usr/bin/env bash\necho "    versionName=2.0"\n')
+        r = self.run_script(str(self.ws), str(self.patched))
+        self.assertEqual(r.returncode, 0, self.log() + r.stderr)
+        self.assertIn("NOT installed (found 2.0)", self.log())
+        self.assertIn("Stock APK for Test App 1.0 not found", self.log())
+        self.assertNotIn("install failed", self.log())
+        self.assertIn("Install Successful", self.log())
+
+    def test_already_installed_same_version_skips_stock_install(self):
+        (self.sb / "installed").write_text("")
+        self.run_script(str(self.ws), str(self.patched))
+        self.assertFalse((self.sb / "pm.log").exists())
+        self.assertNotIn("NOT installed", self.log())
+
+    def test_multiline_versionname_does_not_force_reinstall(self):
+        """dumpsys prints versionName once per package entry; only the first counts."""
+        (self.sb / "installed").write_text("")
+        dumpsys = self.tmp / "bin" / "dumpsys"
+        dumpsys.write_text('#!/usr/bin/env bash\necho "    versionName=1.0"\necho "    versionName=0.9"\n')
+        self.run_script(str(self.ws), str(self.patched))
+        self.assertNotIn("NOT installed", self.log())
+
+    def test_package_match_is_exact(self):
+        """com.test.app must not match com.test.app.music."""
+        pm = self.tmp / "bin" / "pm"
+        pm.write_text(pm.read_text().replace("echo package:com.test.app ;;", "echo package:com.test.app.music ;;"))
+        self.run_script(str(self.ws), str(self.patched))
+        self.assertIn("NOT installed", self.log())
+
 
 class TestInstallerRootBranch(unittest.TestCase):
     def setUp(self):
@@ -124,6 +166,15 @@ class TestInstallerRootBranch(unittest.TestCase):
         self.assertEqual(argv[5], "MorpheApp v2.5.0")
         self.assertEqual(argv[6], str(self.tmp))
         self.assertEqual(argv[7], str(self.apk.resolve()))
+
+    def test_root_passes_stock_apk_when_it_exists(self):
+        stock = self.tmp / "imported.apk"
+        stock.write_text("s")
+        with patch("src.installer.run_command", return_value=(0, "", "")) as rc:
+            self.installer.install_or_export(
+                self.apk, "A", "com.test.app", "1.0", "S",
+                has_root=True, has_rish=False, stock_apk=stock)
+        self.assertEqual(shlex.split(rc.call_args[0][0][-1])[8], str(stock.resolve()))
 
     def test_root_never_resigns_with_custom_keystore(self):
         with patch("src.installer.config.is_on", side_effect=lambda k: k == "Use_CUSTOM_KEYSTORE"), \

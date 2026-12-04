@@ -83,6 +83,8 @@ class PatchProgressScreen(BaseScreen):
 
         output_apk = assets_mgr.workspace_dir / "apps" / app_name / f"{app_ver}-{source_name}.apk"
         self.output_apk = output_apk
+        # Stock APK that was patched; root mode may need it to install the base app.
+        self.input_apk = Path(input_apk)
 
         if app_info.get("skip_patch") and output_apk.exists():
             self._show_reused_patch_state()
@@ -240,6 +242,7 @@ class PatchProgressScreen(BaseScreen):
                 has_root,
                 has_rish,
                 progress_callback=lambda m: modal.update_message(m),
+                stock_apk=getattr(self, "input_apk", None),
             )
             if getattr(res, "pkg_name", None):
                 self._install_ctx["pkg_name"] = res.pkg_name

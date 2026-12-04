@@ -10,6 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 WORKSPACE="${5:-$SCRIPT_DIR/..}"
 PATCHED_SRC="${6:-$WORKSPACE/apps/$APP_NAME/$APP_VER-$SOURCE.apk}"
 STOCK_SRC="$WORKSPACE/apps/$APP_NAME/$APP_VER"
+# Optional: exact stock APK that was patched (e.g. a file imported from outside the workspace).
+STOCK_OVERRIDE="$7"
 
 log() {
     echo "- $1" >> "/storage/emulated/0/Enhancify/mount_log.txt"
@@ -33,13 +35,40 @@ for FILE in "/data/adb/post-fs-data.d/umount_$PKG_NAME.sh" "/data/adb/service.d/
     fi
 done
 
-log "Checking if $APP_NAME $APP_VER is installed"
-if ! (pm list packages | grep -q "$PKG_NAME" && [ "$(dumpsys package "$PKG_NAME" | sed -n '/versionName/s/.*=//p' | sed 's/ /./1p')" = "$APP_VER" ]); then
+is_installed() {
+    pm list packages 2>/dev/null | tr -d '\r' | grep -qx "package:$PKG_NAME"
+}
 
-    log "$APP_NAME $APP_VER is NOT installed !!"
+# dumpsys can print versionName more than once (e.g. updated system apps);
+# the first line is the active install.
+installed_version() {
+    dumpsys package "$PKG_NAME" 2>/dev/null | sed -n '/versionName/s/.*=//p' | head -n 1 | tr -d '\r '
+}
+
+log "Checking if $APP_NAME $APP_VER is installed"
+if ! (is_installed && [ "$(installed_version)" = "$APP_VER" ]); then
+
+    if is_installed; then
+        log "$APP_NAME $APP_VER is NOT installed (found $(installed_version)) !!"
+    else
+        log "$APP_NAME $APP_VER is NOT installed !!"
+    fi
     log "Installing $APP_NAME $APP_VER..."
 
-    if [ -d "$STOCK_SRC" ]; then
+    if [ -n "$STOCK_OVERRIDE" ] && [ -f "$STOCK_OVERRIDE" ]; then
+        STOCK_KIND="file"
+        STOCK_FILE="$STOCK_OVERRIDE"
+    elif [ -d "$STOCK_SRC" ]; then
+        STOCK_KIND="split"
+    elif [ -f "$STOCK_SRC.apk" ]; then
+        STOCK_KIND="file"
+        STOCK_FILE="$STOCK_SRC.apk"
+    else
+        STOCK_KIND="none"
+    fi
+
+    case "$STOCK_KIND" in
+    split)
         # Stage in /data/local/tmp: pm (system_server) may not read Termux paths.
         STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME"
         rm -rf "$STAGE"
@@ -52,9 +81,10 @@ if ! (pm list packages | grep -q "$PKG_NAME" && [ "$(dumpsys package "$PKG_NAME"
             log "$APP_NAME $APP_VER [split] install failed !!"
         fi
         rm -rf "$STAGE"
-    else
+        ;;
+    file)
         STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME.apk"
-        cp -f "$STOCK_SRC.apk" "$STAGE"
+        cp -f "$STOCK_FILE" "$STAGE"
         chmod 644 "$STAGE"
         if pm install --user 0 -r "$STAGE"; then
             log "$APP_NAME $APP_VER installed."
@@ -62,10 +92,18 @@ if ! (pm list packages | grep -q "$PKG_NAME" && [ "$(dumpsys package "$PKG_NAME"
             log "$APP_NAME $APP_VER install failed !!"
         fi
         rm -f "$STAGE"
+        ;;
+    *)
+        log "Stock APK for $APP_NAME $APP_VER not found in the workspace."
+        ;;
+    esac
+
+    if is_installed; then
+        log "Using installed $APP_NAME $(installed_version) as the mount base."
     fi
 fi
 
-if ! pm list packages | grep -q "$PKG_NAME"; then
+if ! is_installed; then
     log "$APP_NAME $APP_VER installation failed !!"
     log "Exit !!"
     exit 1
