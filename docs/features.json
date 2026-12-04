@@ -49,6 +49,14 @@
       "summary": "With root, the patched app is mounted over the installed one straight from a safe system folder. No re-signing is needed, so the signature never matters.",
       "requires": ["install-access"]
     },
+    {
+      "id": "own-folders",
+      "title": "Its own folders, safe next to Enhancify",
+      "since": "v1.11.0",
+      "category": "patching",
+      "summary": "EnhanciPy keeps its logs, patched apps, backups and downloads in its own Enhancipy folders, so it can sit on the same phone as Enhancify without either overwriting the other. Your signing key is carried over automatically.",
+      "requires": ["storage"]
+    },
 
     {
       "id": "patch-families",
