@@ -35,6 +35,30 @@ class DeviceSpecs:
     locale: str
 
 
+LEGACY_STORAGE_FILES = ("revancify.keystore", "antisplit.keystore")
+
+
+def migrate_legacy_storage(old_dir: Path, new_dir: Path) -> None:
+    """Copy the signing keystores from the old shared folder into ``new_dir``.
+
+    Earlier versions shared ``Enhancify/`` with upstream Enhancify. The patch
+    signing key lives there; a new key would make already-installed patched
+    apps refuse updates (signature mismatch). Copy, never move: the old folder
+    may belong to upstream Enhancify. Existing files in ``new_dir`` are never
+    overwritten. Best effort, never raises.
+    """
+    try:
+        if not old_dir.is_dir():
+            return
+        for name in LEGACY_STORAGE_FILES:
+            src, dst = old_dir / name, new_dir / name
+            if src.is_file() and not dst.exists():
+                new_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+    except OSError:
+        pass
+
+
 class Environment:
     """Detects and provides Android / Termux environment information."""
 
@@ -44,12 +68,15 @@ class Environment:
         self.prefix_dir = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
         
         # Determine storage directory
-        shared_storage = self.home_dir / "storage" / "shared" / "Enhancify"
+        shared_storage = self.home_dir / "storage" / "shared" / "Enhancipy"
         if not shared_storage.parent.exists():
             # Fallback for development / non-termux environments
             self.storage_dir = self.workspace_dir / "storage"
         else:
             self.storage_dir = shared_storage
+            # Upstream Enhancify uses "Enhancify" on the same phone; keep our own
+            # folder, but carry over the signing keystores once.
+            migrate_legacy_storage(shared_storage.parent / "Enhancify", shared_storage)
             
         self._cached_specs: Optional[DeviceSpecs] = None
         self._cached_network: Optional[Tuple[bool, bool, str, float]] = None

@@ -1,7 +1,7 @@
 """
 Enhancify PotHelper Downloader Screen
 Fetches MorpheApp/PotHelper APK with release changelog and one-click download.
-Saves to Internal Storage/Enhancify/Dependencies/ (bash parity).
+Saves to Internal Storage/Enhancipy/Dependencies/ (bash parity).
 """
 
 import shutil
@@ -39,7 +39,7 @@ class PotHelperScreen(BaseScreen):
             yield Label("🛠️ Fetch PotHelper", classes="card-title")
             yield Label(
                 "Download the latest PotHelper APK (MorpheApp/PotHelper).\n"
-                "Saved to: Internal Storage/Enhancify/Dependencies/",
+                "Saved to: Internal Storage/Enhancipy/Dependencies/",
                 classes="card-desc",
             )
 
@@ -180,7 +180,7 @@ class PotHelperScreen(BaseScreen):
                         f"✓ PotHelper downloaded successfully!\n"
                         f"Version: {info['tag']}\n"
                         f"Size: {format_size(info['size'])}\n"
-                        f"Saved at: Internal Storage/Enhancify/Dependencies/{info['filename']}\n\n"
+                        f"Saved at: Internal Storage/Enhancipy/Dependencies/{info['filename']}\n\n"
                         f"{info['target_path']}",
                     ),
                 )

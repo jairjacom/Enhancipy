@@ -79,7 +79,7 @@ else
 fi
 
 PATCHED_APP_PATH="/data/local/tmp/enhancipy/$PKG_NAME.apk"
-EXPORTED_APP_PATH="/storage/emulated/$CURRENT_USER/Enhancify/Patched/$EXPORTED_APK_NAME.apk"
+EXPORTED_APP_PATH="/storage/emulated/$CURRENT_USER/Enhancipy/Patched/$EXPORTED_APK_NAME.apk"
 PATCHED_APP_PATH_Q=$(shquote "$PATCHED_APP_PATH")
 EXPORTED_APP_PATH_Q=$(shquote "$EXPORTED_APP_PATH")
 
