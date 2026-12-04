@@ -1,5 +1,27 @@
 # EnhanciPy Changelog
 
+## [v1.12.0] — start without root, remembers your patch choices
+
+### Added
+
+- **Start without root.** On a rooted phone you can now start EnhanciPy
+  with `python main.py --no-root` when the app you are patching (Instagram,
+  for example) does not need mounting. `--no-privilege` patches only, and
+  `python main.py --help` lists every start mode. The start screen now
+  shows a reminder.
+- **Your patch choices are remembered.** The patches you tick and the
+  options you set, such as a custom icon or header logo, are saved for each
+  app and patch source as soon as you change them. The next time you patch
+  the same app they are already in place.
+
+### Fixed
+
+- **`--root` and `--rish` did nothing.** The flags were accepted but the
+  app still detected the mode by itself. They now take effect.
+- **Options reset on every run.** Settings you changed were saved but not
+  loaded back. A saved file that no longer exists goes back to its default,
+  and you are told which option was reset.
+
 ## [v1.11.0] — own folders, steadier root mounting
 
 ### Fixed
