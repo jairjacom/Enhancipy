@@ -53,7 +53,7 @@ class TestMountScript(unittest.TestCase):
                      ("/storage/emulated/0", f"{self.sb}/sd")):
             text = text.replace(a, b)
         text = text.replace("/proc/mounts", f"{self.sb}/proc_mounts")
-        (self.sb / "sd" / "Enhancify").mkdir(parents=True)
+        (self.sb / "sd" / "Enhancipy").mkdir(parents=True)
         (self.sb / "tmp").mkdir()
         (self.sb / "adb" / "service.d").mkdir(parents=True)
         (self.sb / "adb" / "post-fs-data.d").mkdir()
@@ -78,7 +78,7 @@ class TestMountScript(unittest.TestCase):
         )
 
     def log(self):
-        return (self.sb / "sd" / "Enhancify" / "mount_log.txt").read_text()
+        return (self.sb / "sd" / "Enhancipy" / "mount_log.txt").read_text()
 
     def test_mounts_from_unrelated_cwd_with_absolute_args(self):
         r = self.run_script(str(self.ws), str(self.patched))

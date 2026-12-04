@@ -1,7 +1,7 @@
 """
 Enhancify GmsCore (MicroG) Downloader Screen
 Fetches official GmsCore APKs (Wst_Xda, ReVanced, Rex) with release changelog
-and one-click download. Saves to Internal Storage/Enhancify/Dependencies/.
+and one-click download. Saves to Internal Storage/Enhancipy/Dependencies/.
 """
 
 import shutil
@@ -42,7 +42,7 @@ class GmsCoreScreen(BaseScreen):
             yield Label("🔌 Select GmsCore (MicroG) Provider", classes="card-title")
             yield Label(
                 "Choose a GmsCore build to view release notes and download.\n"
-                "Saved to: Internal Storage/Enhancify/Dependencies/",
+                "Saved to: Internal Storage/Enhancipy/Dependencies/",
                 classes="card-desc",
             )
 
@@ -208,7 +208,7 @@ class GmsCoreScreen(BaseScreen):
                         f"✓ {info['provider']} GmsCore downloaded successfully!\n"
                         f"Version: {info['tag']}\n"
                         f"Size: {format_size(info['size'])}\n"
-                        f"Saved at: Internal Storage/Enhancify/Dependencies/{info['filename']}\n\n"
+                        f"Saved at: Internal Storage/Enhancipy/Dependencies/{info['filename']}\n\n"
                         f"{info['target_path']}",
                     ),
                 )

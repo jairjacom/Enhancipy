@@ -14,10 +14,10 @@ STOCK_SRC="$WORKSPACE/apps/$APP_NAME/$APP_VER"
 STOCK_OVERRIDE="$7"
 
 log() {
-    echo "- $1" >> "/storage/emulated/0/Enhancify/mount_log.txt"
+    echo "- $1" >> "/storage/emulated/0/Enhancipy/mount_log.txt"
 }
 
-rm "/storage/emulated/0/Enhancify/mount_log.txt"
+rm "/storage/emulated/0/Enhancipy/mount_log.txt"
 
 log "START"
 
