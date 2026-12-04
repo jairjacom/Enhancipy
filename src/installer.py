@@ -283,6 +283,7 @@ class AppInstaller:
         has_root: bool,
         has_rish: bool,
         progress_callback: Optional[Callable[[str], None]] = None,
+        stock_apk: Optional[Path] = None,
     ) -> InstallResult:
         """Finalize APK, realign, sign, and install/export according to privilege level."""
         # 1. Realign/sign with the custom keystore. Skipped in root mode: the
@@ -304,7 +305,8 @@ class AppInstaller:
                 args = " ".join(
                     shlex.quote(str(a))
                     for a in (mount_script, pkg_name, app_name, app_ver, source_name,
-                              self.workspace_dir, Path(apk_path).resolve())
+                              self.workspace_dir, Path(apk_path).resolve(),
+                              Path(stock_apk).resolve() if stock_apk and Path(stock_apk).is_file() else "")
                 )
                 cmd = ["su", "-mm", "-c", f"/system/bin/sh {args}"]
                 code, out, err = run_command(cmd, timeout=30)
