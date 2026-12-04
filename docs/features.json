@@ -41,7 +41,15 @@
       "category": "patching",
       "summary": "Install the patched app through root or Shizuku (rish), including a prompt to resolve version-downgrade conflicts.",
       "requires": ["install-access"]
+    },    {
+      "id": "root-mount",
+      "title": "Root mount, no re-signing",
+      "since": "v1.10.2",
+      "category": "patching",
+      "summary": "With root, the patched app is mounted over the installed one straight from a safe system folder. No re-signing is needed, so the signature never matters.",
+      "requires": ["install-access"]
     },
+
     {
       "id": "patch-families",
       "title": "Old Twitter and new X patches, kept apart",

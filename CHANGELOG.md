@@ -1,5 +1,19 @@
 # EnhanciPy Changelog
 
+## [v1.10.2] — root mounting works again
+
+### Fixed
+
+- **Root mounting failed with "Can't open file".** On rooted phones the mount
+  step could not find the patched app or the original app, so it stopped
+  before mounting anything, and its log still claimed the install worked.
+  Mounting now finds both files wherever EnhanciPy is installed, copies them
+  to a system-readable folder first, works with app or source names that
+  contain spaces, and reports a failed install honestly.
+- **Needless re-signing in root mode.** If a custom keystore was enabled,
+  EnhanciPy still re-signed the app even though a root mount never checks
+  the signature. It now skips that step.
+
 ## [v1.10.1] — patching works with the newest Morphe patcher
 
 ### Fixed
