@@ -4,6 +4,12 @@ PKG_NAME="$1"
 APP_NAME="$2"
 APP_VER="$3"
 SOURCE="$4"
+# Absolute workspace + patched APK are passed by Python: `su` does not start in
+# the workspace, so relative "apps/..." paths cannot be opened.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+WORKSPACE="${5:-$SCRIPT_DIR/..}"
+PATCHED_SRC="${6:-$WORKSPACE/apps/$APP_NAME/$APP_VER-$SOURCE.apk}"
+STOCK_SRC="$WORKSPACE/apps/$APP_NAME/$APP_VER"
 
 log() {
     echo "- $1" >> "/storage/emulated/0/Enhancify/mount_log.txt"
@@ -33,12 +39,29 @@ if ! (pm list packages | grep -q "$PKG_NAME" && [ "$(dumpsys package "$PKG_NAME"
     log "$APP_NAME $APP_VER is NOT installed !!"
     log "Installing $APP_NAME $APP_VER..."
 
-    if [ -e "apps/$APP_NAME/$APP_VER" ]; then
-        pm install --user 0 -r "apps/$APP_NAME/$APP_VER/"*
-        log "$APP_NAME $APP_VER [split] installed."
+    if [ -d "$STOCK_SRC" ]; then
+        # Stage in /data/local/tmp: pm (system_server) may not read Termux paths.
+        STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME"
+        rm -rf "$STAGE"
+        mkdir -p "$STAGE"
+        cp -f "$STOCK_SRC"/* "$STAGE"/
+        chmod -R a+rX "$STAGE"
+        if pm install --user 0 -r "$STAGE"/*; then
+            log "$APP_NAME $APP_VER [split] installed."
+        else
+            log "$APP_NAME $APP_VER [split] install failed !!"
+        fi
+        rm -rf "$STAGE"
     else
-        pm install --user 0 -r "apps/$APP_NAME/$APP_VER.apk"
-        log "$APP_NAME $APP_VER installed."
+        STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME.apk"
+        cp -f "$STOCK_SRC.apk" "$STAGE"
+        chmod 644 "$STAGE"
+        if pm install --user 0 -r "$STAGE"; then
+            log "$APP_NAME $APP_VER installed."
+        else
+            log "$APP_NAME $APP_VER install failed !!"
+        fi
+        rm -f "$STAGE"
     fi
 fi
 
@@ -58,7 +81,7 @@ log "Unmounting previous mounts..."
 grep "$PKG_NAME" /proc/mounts | cut -d " " -f 2 | sed "s/apk.*/apk/" | xargs -r umount -l
 
 log "Copying apk to $PATCHED_APP_PATH..."
-cp -f "apps/$APP_NAME/$APP_VER-$SOURCE.apk" "$PATCHED_APP_PATH"
+cp -f "$PATCHED_SRC" "$PATCHED_APP_PATH"
 if [ ! -e "$PATCHED_APP_PATH" ]; then
     log "Path: $PATCHED_APP_PATH does not exist !!"
     log "Exit !!"

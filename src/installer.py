@@ -7,6 +7,7 @@ and Non-privilege export to $STORAGE/Patched/.
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -284,8 +285,10 @@ class AppInstaller:
         progress_callback: Optional[Callable[[str], None]] = None,
     ) -> InstallResult:
         """Finalize APK, realign, sign, and install/export according to privilege level."""
-        # 1. Realign APK if custom keystore is used
-        if config.is_on("Use_CUSTOM_KEYSTORE"):
+        # 1. Realign/sign with the custom keystore. Skipped in root mode: the
+        # patched APK is bind-mounted over the stock one, so no signature is
+        # ever verified and re-signing is wasted work.
+        if config.is_on("Use_CUSTOM_KEYSTORE") and not has_root:
             self.realign_apk(apk_path, progress_callback)
             ok, msg = self.sign_with_custom_keystore(apk_path, progress_callback)
             if not ok:
@@ -298,7 +301,12 @@ class AppInstaller:
 
             mount_script = self.system_dir / "mount.sh"
             if mount_script.exists():
-                cmd = ["su", "-mm", "-c", f"/system/bin/sh {mount_script} {pkg_name} {app_name} {app_ver} {source_name}"]
+                args = " ".join(
+                    shlex.quote(str(a))
+                    for a in (mount_script, pkg_name, app_name, app_ver, source_name,
+                              self.workspace_dir, Path(apk_path).resolve())
+                )
+                cmd = ["su", "-mm", "-c", f"/system/bin/sh {args}"]
                 code, out, err = run_command(cmd, timeout=30)
                 if code == 0:
                     if config.is_on("LAUNCH_APP_AFTER_MOUNT"):
