@@ -84,10 +84,41 @@ async def run_smoke_tests() -> bool:
     return all_passed
 
 
+def privilege_override(args) -> "str | None":
+    """Map the boot-mode flags to an Environment privilege override."""
+    if args.root:
+        return "root"
+    if args.rish:
+        return "rish"
+    if args.no_root:
+        return "no-root"
+    if args.no_privilege:
+        return "none"
+    return None
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Enhancify - Textual TUI for Termux")
-    parser.add_argument("--root", action="store_true", help="Force Root Mode")
-    parser.add_argument("--rish", action="store_true", help="Force Rish Mode")
+    parser = argparse.ArgumentParser(
+        prog="python main.py",
+        description="EnhanciPy - Textual TUI for patching Android apps in Termux",
+        epilog=(
+            "boot modes (default: auto-detect root, then rish, then none):\n"
+            "  python main.py              auto-detect\n"
+            "  python main.py --no-root    skip root even on a rooted phone\n"
+            "  python main.py --rish       force Shizuku (rish) mode\n"
+            "  python main.py --root       force root (su) mode\n"
+            "  python main.py --no-privilege   patch only, never install\n"
+            "\n"
+            "environment: ENHANCIFY_BOOT_SECONDS=<n> boot screen length, "
+            "ENHANCIPY_SELF_UPDATE=0 skip update check"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--root", action="store_true", help="Force Root Mode")
+    modes.add_argument("--rish", action="store_true", help="Force Rish Mode")
+    modes.add_argument("--no-root", action="store_true", help="Never use root, even if the phone is rooted (Rish or Non-privilege Mode)")
+    modes.add_argument("--no-privilege", action="store_true", help="Non-privilege Mode: patch and export only, no root or rish")
     parser.add_argument("--smoke-test", action="store_true", help="Run automated display smoke tests on virtual Android displays")
     parser.add_argument("--no-update", action="store_true", help="Skip the automatic update check")
 
@@ -111,6 +142,8 @@ def main():
             )
     # Launch Textual TUI
     try:
+        from src.environment import env
+        env.set_privilege_override(privilege_override(args))
         from src.tui.app import EnhancifyApp
         app = EnhancifyApp(force_root=args.root or None, force_rish=args.rish or None)
         app.run()

@@ -84,6 +84,8 @@ class Environment:
         self._cached_arch: Optional[str] = None
         self._cached_java: Optional[Tuple[str, str]] = None
         self._privileges_lock = threading.Lock()
+        # Launch-time override: None (auto), "root", "rish", "no-root", "none".
+        self._privilege_override: Optional[str] = None
         self._network_lock = threading.Lock()
 
     @property
@@ -148,6 +150,18 @@ class Environment:
             return first_line.strip("'\"")
         return "Unknown"
 
+    def set_privilege_override(self, mode: Optional[str]) -> None:
+        """Pin the privilege mode for this run (command-line flags).
+
+        mode: None (auto-detect), "root", "rish", "no-root" (never try su,
+        still use rish if present) or "none" (no privileges at all).
+        """
+        if mode not in (None, "root", "rish", "no-root", "none"):
+            raise ValueError(f"unknown privilege override: {mode!r}")
+        with self._privileges_lock:
+            self._privilege_override = mode
+            self._cached_privileges = None
+
     def check_privileges(
         self,
         force_root: Optional[bool] = None,
@@ -170,12 +184,22 @@ class Environment:
             return False, True, "Rish Mode"
 
         with self._privileges_lock:
+            override = self._privilege_override
+            if override == "root":
+                return True, False, "Root Mode"
+            if override == "rish":
+                return False, True, "Rish Mode"
+            if override == "none":
+                return False, False, "Non-privilege Mode"
+
             if self._cached_privileges is not None and not refresh:
                 return self._cached_privileges
 
-            # Check Root access
+            # Check Root access (skipped when the user launched with --no-root)
             has_root = False
             try:
+                if override == "no-root":
+                    raise PermissionError("root disabled by --no-root")
                 res = subprocess.run(["su", "-c", "exit"], capture_output=True, timeout=5)
                 if res.returncode == 0:
                     has_root = True
