@@ -121,6 +121,22 @@
       "category": "experience",
       "summary": "EnhanciPy checks for a newer version on every start and installs it. Turn it off in Configure, Features, Auto Update.",
       "requires": []
+    },
+    {
+      "id": "launch-modes",
+      "title": "Choose how to start",
+      "since": "v1.12.0",
+      "category": "experience",
+      "summary": "Rooted phone, but patching an app that needs no mounting? Start with `python main.py --no-root` to skip root, or `--no-privilege` to patch only. `--root` and `--rish` force those modes, and `--help` lists them all. The start screen reminds you.",
+      "requires": []
+    },
+    {
+      "id": "remember-selections",
+      "title": "Remembers your patch choices",
+      "since": "v1.12.0",
+      "category": "patching",
+      "summary": "The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice.",
+      "requires": []
     }
   ]
 }

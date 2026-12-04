@@ -27,6 +27,7 @@ you allow it, installs the result. You never leave Termux.
 | **Root mount, no re-signing** | With root, the patched app is mounted over the installed one straight from a safe system folder. No re-signing is needed, so the signature never matters. | Root or Shizuku | v1.10.2 |
 | **Its own folders, safe next to Enhancify** | EnhanciPy keeps its logs, patched apps, backups and downloads in its own Enhancipy folders, so it can sit on the same phone as Enhancify without either overwriting the other. Your signing key is carried over automatically. | Storage access | v1.11.0 |
 | **Old Twitter and new X patches, kept apart** | When one patch bundle mixes patches for the old Twitter app and the new X app (crimera/piko does), the patch list shows one family at a time. Switch with the Family button and Recommended, Select All and Deselect All only touch the family you are viewing. | Nothing extra | v1.10.0 |
+| **Remembers your patch choices** | The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice. | Nothing extra | v1.12.0 |
 
 ### Sources
 
@@ -49,6 +50,7 @@ you allow it, installs the result. You never leave Termux.
 | --- | --- | --- | --- |
 | **10 themes** | From Cybernetic Green to Tokyo Night and OLED Midnight, with readable text and thin scrollbars in every one. Dialogs and lists fit small screens. | Nothing extra | v1.5.0 |
 | **Automatic updates** | EnhanciPy checks for a newer version on every start and installs it. Turn it off in Configure, Features, Auto Update. | Nothing extra | v1.3.0 |
+| **Choose how to start** | Rooted phone, but patching an app that needs no mounting? Start with `python main.py --no-root` to skip root, or `--no-privilege` to patch only. `--root` and `--rish` force those modes, and `--help` lists them all. The start screen reminds you. | Nothing extra | v1.12.0 |
 <!-- FEATURES:END -->
 
 ## Requirements and permissions
@@ -81,6 +83,9 @@ Optional flags:
 ```
 python main.py --root        # force root (su) install mode
 python main.py --rish        # force Shizuku (rish) install mode
+python main.py --no-root     # skip root on a rooted phone
+python main.py --no-privilege  # patch only, no root or rish
+python main.py --help        # list all start modes
 python main.py --no-update   # skip the automatic update check
 ```
 

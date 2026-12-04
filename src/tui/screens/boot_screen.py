@@ -30,6 +30,9 @@ from src.environment import env
 from src.tui.widgets.gradient import GradientProgressBar
 
 # EnhanciPy wordmark, "small" figlet font, padded to 40 cols (fits 40x25 portrait).
+# Shown under the boot bar so users find the launch modes without the README.
+BOOT_MODES_HINT = "python main.py --help  ·  --no-root  ·  --rish  ·  --root"
+
 ENHANCIFY_ART = (
     " ___      _                 _ ___       \n"
     "| __|_ _ | |_  __ _ _ _  __(_) _ \\_  _  \n"
@@ -153,6 +156,7 @@ class BootScreen(Screen):
             yield Label(self._phase1_text(), id="boot-info")
             yield GradientProgressBar(id="boot-bar", show_percentage=False)
             yield Label("Booting... [ESC] to skip", id="boot-hint")
+            yield Label(BOOT_MODES_HINT, id="boot-modes")
 
     def on_mount(self) -> None:
         self._start_time = time.time()

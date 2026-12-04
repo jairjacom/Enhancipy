@@ -639,6 +639,12 @@ SelectionList > .option-list--option-highlighted {
     text-style: dim;
 }
 
+#boot-modes {
+    color: $enh-muted;
+    text-align: center;
+    text-style: dim;
+}
+
 #boot-bar {
     width: 44;
     max-width: 90%;
