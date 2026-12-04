@@ -1,5 +1,25 @@
 # EnhanciPy Changelog
 
+## [v1.11.0] — own folders, steadier root mounting
+
+### Fixed
+
+- **Clashes with Enhancify on the same phone.** EnhanciPy shared its
+  folders with Enhancify, so each app could overwrite the other's patched
+  apps and logs. EnhanciPy now uses its own Enhancipy folders. Your signing
+  key is copied over on first start, so updates to apps you already patched
+  keep working. If you use root, mount your apps once more so they show up
+  under Unmount.
+- **Root mounting with an app you imported.** Mounting needed the original
+  app but could not find it when you had imported the APK from another
+  folder. It now uses that file, and the mount log says clearly which
+  version of the original app it is using or what is missing.
+- **Wrong "installed" detection on root.** The mount step could mistake a
+  related app (for example YouTube Music) for the one you patched, or think
+  the original was missing. It now checks the exact app and version.
+- **Install through Shizuku on a fresh setup.** A folder needed for the
+  install was only created when it already existed.
+
 ## [v1.10.2] — root mounting works again
 
 ### Fixed
