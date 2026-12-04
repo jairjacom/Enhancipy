@@ -115,10 +115,36 @@ class OptionsEditScreen(BaseScreen):
                 })
 
         self.options_list = filtered
-        self.populate_options()
+        reset = patches_mgr.apply_saved_option_values(source_name, pkg_name, self.options_list)
+        self.populate_options(persist=False)
+        if reset:
+            # Drop the stale paths from disk too, then tell the user why.
+            self._persist()
+            self.app.push_screen(MessageDialog(
+                "Saved option reset",
+                "File not found, back to default for: " + ", ".join(reset),
+            ))
 
-    def populate_options(self) -> None:
-        """Populate ListView with configured options."""
+    def _persist(self) -> None:
+        """Save the current selection and option values to disk."""
+        app_info = getattr(self.app, "selected_app", {})
+        pkg_name = app_info.get("pkgName", "")
+        if not pkg_name:
+            return
+        patches_mgr.save_pkg_selection(
+            config.get("SOURCE", "Anddea"),
+            pkg_name,
+            app_info.get("enabled_patches", set()),
+            self.options_list,
+        )
+
+    def populate_options(self, persist: bool = True) -> None:
+        """Populate ListView with configured options.
+
+        Every edit repopulates, so this is also where changes are saved.
+        """
+        if persist:
+            self._persist()
         o_list = self.query_one("#options-list", ListView)
         o_list.clear()
 
@@ -242,12 +268,7 @@ class OptionsEditScreen(BaseScreen):
     def action_start_patching(self) -> None:
         """Save selections and launch patch progress screen."""
         app_info = getattr(self.app, "selected_app", {})
-        source_name = config.get("SOURCE", "Anddea")
-        pkg_name = app_info.get("pkgName", "")
-        enabled_patches = app_info.get("enabled_patches", set())
-
-        # Persist to disk
-        patches_mgr.save_pkg_selection(source_name, pkg_name, enabled_patches, self.options_list)
+        self._persist()
 
         self.app.selected_app["configured_options"] = self.options_list
         self.app.push_screen("patch_progress_screen")

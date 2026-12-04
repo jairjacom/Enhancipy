@@ -5,6 +5,7 @@ Ensures 100% data compatibility with original bash scripts.
 """
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -147,6 +148,15 @@ class PatchesManager:
         
         # Build options to persist for enabled patches
         persisted_options = []
+        current_keys = {(o.get("patchName"), o.get("key")) for o in options_list}
+        for entry in saved:
+            if entry.get("pkgName") == pkg_name:
+                # Keep values of patches switched off right now, so turning
+                # one back on later brings its settings back.
+                persisted_options.extend(
+                    o for o in entry.get("options", [])
+                    if (o.get("patchName"), o.get("key")) not in current_keys
+                )
         for opt in options_list:
             if opt.get("patchName") in enabled_patches:
                 persisted_options.append({
@@ -172,6 +182,60 @@ class PatchesManager:
             })
 
         return self.save_patches(source_name, saved, multi_sources)
+
+    def save_patch_selection(
+        self,
+        source_name: str,
+        pkg_name: str,
+        enabled_patches: Set[str],
+        multi_sources: Optional[List[str]] = None,
+    ) -> bool:
+        """Persist only the enabled patch names, leaving saved options alone."""
+        saved = self.load_saved_patches(source_name, multi_sources)
+        for entry in saved:
+            if entry.get("pkgName") == pkg_name:
+                entry["patches"] = sorted(enabled_patches)
+                break
+        else:
+            saved.append({"pkgName": pkg_name, "patches": sorted(enabled_patches), "options": []})
+        return self.save_patches(source_name, saved, multi_sources)
+
+    @staticmethod
+    def _is_missing_path(value: Any) -> bool:
+        """True for an absolute-path string (a file the user picked) that is gone."""
+        return isinstance(value, str) and value.startswith("/") and not os.path.exists(value)
+
+    def apply_saved_option_values(
+        self,
+        source_name: str,
+        pkg_name: str,
+        options_list: List[Dict[str, Any]],
+        multi_sources: Optional[List[str]] = None,
+    ) -> List[str]:
+        """Fill options_list with the user's saved values (in place).
+
+        A saved value that points at a file which no longer exists is dropped
+        and the option keeps its default. Returns the titles of those options.
+        """
+        saved_map: Dict[Tuple[str, str], Any] = {}
+        for entry in self.load_saved_patches(source_name, multi_sources):
+            if entry.get("pkgName") == pkg_name:
+                for o in entry.get("options", []):
+                    if o.get("patchName") and o.get("key"):
+                        saved_map[(o["patchName"], o["key"])] = o.get("value")
+
+        reset: List[str] = []
+        for opt in options_list:
+            k = (opt.get("patchName"), opt.get("key"))
+            if k not in saved_map:
+                continue
+            val = saved_map[k]
+            if self._is_missing_path(val):
+                opt["value"] = opt.get("default")
+                reset.append(str(opt.get("title") or opt.get("key")))
+            else:
+                opt["value"] = val
+        return reset
 
 
 # Global patches manager instance

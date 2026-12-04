@@ -287,6 +287,14 @@ class PatchSelectScreen(BaseScreen):
         }
         self.filter_and_display(self.query_one("#search-patches", Input).value)
 
+    def _persist_selection(self) -> None:
+        """Remember the current patch selection so the next run starts from it."""
+        pkg_name = getattr(self.app, "selected_app", {}).get("pkgName", "")
+        if pkg_name and self.enabled_patches:
+            patches_mgr.save_patch_selection(
+                config.get("SOURCE", "Anddea"), pkg_name, set(self.enabled_patches)
+            )
+
     def filter_and_display(self, query: str = "") -> None:
         """Filter patch list by search string and populate ListView."""
         p_list = self.query_one("#patches-list", ListView)
@@ -379,6 +387,7 @@ class PatchSelectScreen(BaseScreen):
                 self.enabled_patches.remove(pname)
             else:
                 self.enabled_patches.add(pname)
+            self._persist_selection()
             self.filter_and_display(self.query_one("#search-patches", Input).value)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -398,10 +407,12 @@ class PatchSelectScreen(BaseScreen):
 
     def action_select_recommended(self) -> None:
         self.enabled_patches = {p["name"] for p in self.all_patches if p["recommended"]}
+        self._persist_selection()
         self.filter_and_display(self.query_one("#search-patches", Input).value)
 
     def action_select_all(self) -> None:
         self.enabled_patches = {p["name"] for p in self.all_patches}
+        self._persist_selection()
         self.filter_and_display(self.query_one("#search-patches", Input).value)
 
     def action_deselect_all(self) -> None:

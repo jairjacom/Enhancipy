@@ -32,3 +32,17 @@ def isolate_user_config(tmp_path_factory):
     finally:
         config.config_file = original_file
         config.settings = original_settings
+
+
+@pytest.fixture(autouse=True, scope="session")
+def isolate_patch_storage(tmp_path_factory):
+    """Saved patch selections are written on every toggle; keep them out of
+    the user's real Enhancipy storage folder."""
+    from src.patches import patches_mgr
+
+    original = patches_mgr.storage_dir
+    patches_mgr.storage_dir = tmp_path_factory.mktemp("enhancipy-patch-storage")
+    try:
+        yield
+    finally:
+        patches_mgr.storage_dir = original
