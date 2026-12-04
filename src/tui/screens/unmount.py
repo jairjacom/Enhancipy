@@ -44,11 +44,11 @@ class UnmountScreen(BaseScreen):
         m_list = self.query_one("#mounted-list", ListView)
         m_list.clear()
 
-        code, out, _ = run_command(["su", "-c", "ls /data/local/tmp/enhancify 2>/dev/null"])
+        code, out, _ = run_command(["su", "-c", "ls /data/local/tmp/enhancipy 2>/dev/null"])
         mounted_pkgs = [l.replace(".apk", "").strip() for l in out.splitlines() if l.strip().endswith(".apk")]
 
         if not mounted_pkgs:
-            m_list.append(ListItem(Label(Text("No mounted applications found in /data/local/tmp/enhancify.", style=palette()["muted"]))))
+            m_list.append(ListItem(Label(Text("No mounted applications found in /data/local/tmp/enhancipy.", style=palette()["muted"]))))
             return
 
         pal = palette()

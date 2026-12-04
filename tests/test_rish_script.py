@@ -55,7 +55,10 @@ case "$CMD" in
         fi
         if [ -n "$STUB_INSTALL_OUTPUT" ]; then echo "$STUB_INSTALL_OUTPUT"; exit 0; fi
         echo "Success" ;;
-    *"-d '/data/local/tmp/enhancify'"*) noise; echo "Exists" ;;
+    *"mkdir "*) echo "$CMD" >> "$STUB_LOG" ;;
+    *"-d '/data/local/tmp/enhancipy'"*)
+        noise
+        if [ "$STUB_DIR_MISSING" = "1" ]; then echo "Missing"; else echo "Exists"; fi ;;
     *"mv -f"*)
         echo "$CMD" >> "$STUB_LOG"
         # Re-parse $CMD exactly like the real `rish`/Shizuku backend does
@@ -93,7 +96,7 @@ class RishScriptTestCase(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run(self, sdk, reject_flags=False, config_text=None, unset_env=None, install_output=None,
-              stderr_probes=False, installed=False, noise=False, exported_name="TestApp-1.0-Src"):
+              stderr_probes=False, installed=False, noise=False, dir_missing=False, exported_name="TestApp-1.0-Src"):
         if config_text is not None:
             self.config_file.write_text(config_text)
 
@@ -105,6 +108,7 @@ class RishScriptTestCase(unittest.TestCase):
         env["STUB_STDERR_PROBES"] = "1" if stderr_probes else "0"
         env["STUB_INSTALLED"] = "1" if installed else "0"
         env["STUB_NOISE"] = "1" if noise else "0"
+        env["STUB_DIR_MISSING"] = "1" if dir_missing else "0"
         env["ENHANCIFY_CONFIG_FILE"] = str(self.config_file)
         if install_output is not None:
             env["STUB_INSTALL_OUTPUT"] = install_output
@@ -128,6 +132,14 @@ class RishScriptTestCase(unittest.TestCase):
     def _rish_log(self):
         f = self.storage / "rish_log.txt"
         return f.read_text() if f.exists() else ""
+
+    def test_creates_staging_dir_only_when_missing(self):
+        """Regression: the check was inverted, so a fresh device never got the dir."""
+        self._run(sdk=34, dir_missing=True)
+        self.assertTrue(any(l.startswith("mkdir ") and "enhancipy" in l for l in self._log_lines()))
+        self.stub_log.unlink(missing_ok=True)
+        self._run(sdk=34, dir_missing=False)
+        self.assertFalse(any(l.startswith("mkdir ") for l in self._log_lines()))
 
     def test_modern_sdk_passes_both_flags(self):
         result = self._run(

@@ -83,18 +83,18 @@ class TestMountScript(unittest.TestCase):
     def test_mounts_from_unrelated_cwd_with_absolute_args(self):
         r = self.run_script(str(self.ws), str(self.patched))
         self.assertEqual(r.returncode, 0, self.log() + r.stderr)
-        self.assertEqual((self.sb / "tmp/enhancify/com.test.app.apk").read_text(), "patched")
+        self.assertEqual((self.sb / "tmp/enhancipy/com.test.app.apk").read_text(), "patched")
         self.assertIn("Install Successful", self.log())
 
     def test_workspace_derived_from_script_location_without_args(self):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, self.log() + r.stderr)
-        self.assertEqual((self.sb / "tmp/enhancify/com.test.app.apk").read_text(), "patched")
+        self.assertEqual((self.sb / "tmp/enhancipy/com.test.app.apk").read_text(), "patched")
 
     def test_stock_install_is_staged_outside_workspace(self):
         self.run_script(str(self.ws), str(self.patched))
         pm_log = (self.sb / "pm.log").read_text()
-        self.assertIn("/tmp/enhancify/stock_com.test.app.apk", pm_log)
+        self.assertIn("/tmp/enhancipy/stock_com.test.app.apk", pm_log)
         self.assertNotIn(str(self.ws), pm_log)
 
     def test_failed_stock_install_is_not_logged_as_success(self):

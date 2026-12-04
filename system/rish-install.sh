@@ -78,7 +78,7 @@ else
     log "Config: ALLOW_APP_VERSION_DOWNGRADE='$ALLOW_APP_VERSION_DOWNGRADE'"
 fi
 
-PATCHED_APP_PATH="/data/local/tmp/enhancify/$PKG_NAME.apk"
+PATCHED_APP_PATH="/data/local/tmp/enhancipy/$PKG_NAME.apk"
 EXPORTED_APP_PATH="/storage/emulated/$CURRENT_USER/Enhancify/Patched/$EXPORTED_APK_NAME.apk"
 PATCHED_APP_PATH_Q=$(shquote "$PATCHED_APP_PATH")
 EXPORTED_APP_PATH_Q=$(shquote "$EXPORTED_APP_PATH")
@@ -102,9 +102,9 @@ if [ -n "$STORAGE" ]; then
     log "Install type written to $STORAGE/install_type.txt: $INSTALL_TYPE"
 fi
 
-if echo "$(rish -c "[ -d '/data/local/tmp/enhancify' ] && echo Exists || echo Missing")" | grep -qx "Exists"; then
-    rish -c "mkdir '/data/local/tmp/enhancify'"
-    log "/data/local/tmp/enhancify created."
+if echo "$(rish -c "[ -d '/data/local/tmp/enhancipy' ] && echo Exists || echo Missing")" | grep -qx "Missing"; then
+    rish -c "mkdir '/data/local/tmp/enhancipy'"
+    log "/data/local/tmp/enhancipy created."
 fi
 
 if echo "$(rish -c "[ -e $PATCHED_APP_PATH ] && echo Exists || echo Missing")" | grep -qx "Exists"; then
@@ -112,7 +112,7 @@ if echo "$(rish -c "[ -e $PATCHED_APP_PATH ] && echo Exists || echo Missing")" |
     log "Residual $PATCHED_APP_PATH deleted"
 fi
 
-log "Moving exported APK to /data/local/tmp/enhancify..."
+log "Moving exported APK to /data/local/tmp/enhancipy..."
 rish -c "mv -f $EXPORTED_APP_PATH_Q $PATCHED_APP_PATH_Q"
 
 if echo "$(rish -c "[ -e $PATCHED_APP_PATH ] && echo Exists || echo Missing")" | grep -qx "Missing"; then
