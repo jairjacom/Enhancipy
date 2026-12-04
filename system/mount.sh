@@ -21,14 +21,14 @@ rm "/storage/emulated/0/Enhancify/mount_log.txt"
 
 log "START"
 
-for DIR in /data/local/tmp/enhancify/ /data/adb/post-fs-data.d/ /data/adb/service.d/; do
+for DIR in /data/local/tmp/enhancipy/ /data/adb/post-fs-data.d/ /data/adb/service.d/; do
     if [ ! -e $DIR ]; then
         mkdir "$DIR"
         log "$DIR created."
     fi
 done
 
-for FILE in "/data/adb/post-fs-data.d/umount_$PKG_NAME.sh" "/data/adb/service.d/mount_$PKG_NAME.sh" "/data/local/tmp/enhancify/$PKG_NAME.apk"; do
+for FILE in "/data/adb/post-fs-data.d/umount_$PKG_NAME.sh" "/data/adb/service.d/mount_$PKG_NAME.sh" "/data/local/tmp/enhancipy/$PKG_NAME.apk"; do
     if [ -e "$FILE" ]; then
         rm "$FILE"
         log "$FILE deleted."
@@ -70,7 +70,7 @@ if ! (is_installed && [ "$(installed_version)" = "$APP_VER" ]); then
     case "$STOCK_KIND" in
     split)
         # Stage in /data/local/tmp: pm (system_server) may not read Termux paths.
-        STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME"
+        STAGE="/data/local/tmp/enhancipy/stock_$PKG_NAME"
         rm -rf "$STAGE"
         mkdir -p "$STAGE"
         cp -f "$STOCK_SRC"/* "$STAGE"/
@@ -83,7 +83,7 @@ if ! (is_installed && [ "$(installed_version)" = "$APP_VER" ]); then
         rm -rf "$STAGE"
         ;;
     file)
-        STAGE="/data/local/tmp/enhancify/stock_$PKG_NAME.apk"
+        STAGE="/data/local/tmp/enhancipy/stock_$PKG_NAME.apk"
         cp -f "$STOCK_FILE" "$STAGE"
         chmod 644 "$STAGE"
         if pm install --user 0 -r "$STAGE"; then
@@ -110,7 +110,7 @@ if ! is_installed; then
 fi
 
 STOCK_APP_PATH=$(pm path "$PKG_NAME" | sed -n "/base/s/package://p")
-PATCHED_APP_PATH="/data/local/tmp/enhancify/$PKG_NAME.apk"
+PATCHED_APP_PATH="/data/local/tmp/enhancipy/$PKG_NAME.apk"
 
 log "Force stopping..."
 am force-stop "$PKG_NAME"
