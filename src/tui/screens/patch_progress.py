@@ -5,7 +5,9 @@ and handles one-click installation or log sharing upon completion.
 """
 
 import shutil
+import logging
 import subprocess
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +27,9 @@ from src.tui.screens.base import BaseScreen
 from src.tui.screens.main_menu import MainMenuScreen
 from src.tui.widgets.dialogs import ConfirmDialog, MessageDialog, ProgressModal
 from src.tui.widgets.button_bar import ButtonBar
+
+
+logger = logging.getLogger(__name__)
 
 
 class PatchProgressScreen(BaseScreen):
@@ -383,15 +388,49 @@ class PatchProgressScreen(BaseScreen):
             )
 
     def action_share_logs(self) -> None:
-        """Share patch_log.txt using termux-open if available."""
+        """Send patch_log.txt to the Android share sheet (Telegram, WhatsApp...)."""
         log_file = env.storage_dir / "patch_log.txt"
-        if log_file.exists() and shutil.which("termux-open"):
-            subprocess.run(["termux-open", "--send", str(log_file)], capture_output=True)
-            self.app.push_screen(MessageDialog("Share Logs", "Opened share menu with patch logs."))
-        elif log_file.exists():
-            self.app.push_screen(MessageDialog("Log Path", f"Logs saved at:\n{log_file}"))
-        else:
+        if not log_file.exists():
             self.app.push_screen(MessageDialog("Error", "No log file found!"))
+            return
+        self._share_log_worker(log_file)
+
+    @work(thread=True)
+    def _share_log_worker(self, log_file: Path) -> None:
+        """Run the share command off the UI thread so the TUI never freezes."""
+        cmds = []
+        if shutil.which("termux-share"):
+            cmds.append(["termux-share", "-a", "send", "-c", "text/plain", str(log_file)])
+        if shutil.which("termux-open"):
+            cmds.append(["termux-open", "--send", "--content-type", "text/plain", str(log_file)])
+        for cmd in cmds:
+            start = time.monotonic()
+            detail = ""
+            try:
+                # stdin=DEVNULL: don't let the child touch the TUI's tty.
+                res = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=5,
+                    stdin=subprocess.DEVNULL,
+                )
+                # termux-share/termux-open exit 0 even on failure: judge by output.
+                out = f"{res.stdout}{res.stderr}".lower()
+                ok = res.returncode == 0 and "error" not in out and "nothing to share" not in out
+                detail = f"rc={res.returncode} out={res.stdout[:200]!r} err={res.stderr[:200]!r}"
+            except (OSError, subprocess.SubprocessError) as e:
+                ok = False
+                detail = f"{type(e).__name__}: {e}"
+            logger.info("share log: %s ok=%s in %.2fs %s", cmd[0], ok, time.monotonic() - start, detail)
+            if ok:
+                self.app.call_from_thread(
+                    self.app.push_screen,
+                    MessageDialog("Share Logs", "Choose an app to share the patch log with."),
+                )
+                return
+        hint = "" if cmds else "\nInstall the Termux:API app and run: pkg install termux-api"
+        self.app.call_from_thread(
+            self.app.push_screen,
+            MessageDialog("Log Path", f"Couldn't open the share menu. Logs saved at:\n{log_file}{hint}"),
+        )
 
     def action_main_menu(self) -> None:
         # Pop back to the main menu screen itself, rather than assuming a

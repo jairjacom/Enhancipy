@@ -28,6 +28,7 @@ you allow it, installs the result. You never leave Termux.
 | **Its own folders, safe next to Enhancify** | EnhanciPy keeps its logs, patched apps, backups and downloads in its own Enhancipy folders, so it can sit on the same phone as Enhancify without either overwriting the other. Your signing key is carried over automatically. | Storage access | v1.11.0 |
 | **Old Twitter and new X patches, kept apart** | When one patch bundle mixes patches for the old Twitter app and the new X app (crimera/piko does), the patch list shows one family at a time. Switch with the Family button and Recommended, Select All and Deselect All only touch the family you are viewing. | Nothing extra | v1.10.0 |
 | **Remembers your patch choices** | The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice. | Nothing extra | v1.12.0 |
+| **Share the patch log** | After patching, press Share Logs and your phone's share sheet opens with the patch log attached, so you can send it to Telegram, WhatsApp or any other app. The app stays responsive while it opens. | Termux:API | v1.12.1 |
 
 ### Sources
 
@@ -63,6 +64,7 @@ Patching works with nothing extra. The table lists what the extra features need.
 | **Storage access** | Required | Run `termux-setup-storage` once in Termux and allow the prompt. |
 | **Display over other apps** | Optional | Android Settings, Apps, Termux, Display over other apps: turn it on. Without it you switch back to Termux by hand. |
 | **Root or Shizuku** | Optional | Only to install the patched app for you. Use `su`, or Shizuku running with its `rish` shell copied into Termux. Patching alone needs neither. |
+| **Termux:API** | Optional | Only to share the patch log. Install the Termux:API app, then run `pkg install termux-api` in Termux. |
 <!-- REQUIREMENTS:END -->
 
 Core tools: Termux, `git`, Python 3.9+ and `java` (for signing and aligning
