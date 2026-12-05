@@ -5,7 +5,9 @@ and handles one-click installation or log sharing upon completion.
 """
 
 import shutil
+import logging
 import subprocess
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +27,9 @@ from src.tui.screens.base import BaseScreen
 from src.tui.screens.main_menu import MainMenuScreen
 from src.tui.widgets.dialogs import ConfirmDialog, MessageDialog, ProgressModal
 from src.tui.widgets.button_bar import ButtonBar
+
+
+logger = logging.getLogger(__name__)
 
 
 class PatchProgressScreen(BaseScreen):
@@ -388,6 +393,11 @@ class PatchProgressScreen(BaseScreen):
         if not log_file.exists():
             self.app.push_screen(MessageDialog("Error", "No log file found!"))
             return
+        self._share_log_worker(log_file)
+
+    @work(thread=True)
+    def _share_log_worker(self, log_file: Path) -> None:
+        """Run the share command off the UI thread so the TUI never freezes."""
         title = f"EnhanciPy {log_file.name}"
         cmds = []
         if shutil.which("termux-share"):
@@ -395,15 +405,28 @@ class PatchProgressScreen(BaseScreen):
         if shutil.which("termux-open"):
             cmds.append(["termux-open", "--send", "--content-type", "text/plain", str(log_file)])
         for cmd in cmds:
+            start = time.monotonic()
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                # stdin=DEVNULL: don't let the child touch the TUI's tty.
+                res = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=5,
+                    stdin=subprocess.DEVNULL,
+                )
+                ok = res.returncode == 0
             except (OSError, subprocess.SubprocessError):
-                continue
-            if res.returncode == 0:
-                self.app.push_screen(MessageDialog("Share Logs", "Choose an app to share the patch log with."))
+                ok = False
+            logger.info("share log: %s ok=%s in %.2fs", cmd[0], ok, time.monotonic() - start)
+            if ok:
+                self.app.call_from_thread(
+                    self.app.push_screen,
+                    MessageDialog("Share Logs", "Choose an app to share the patch log with."),
+                )
                 return
         hint = "" if cmds else "\nInstall the Termux:API app and run: pkg install termux-api"
-        self.app.push_screen(MessageDialog("Log Path", f"Couldn't open the share menu. Logs saved at:\n{log_file}{hint}"))
+        self.app.call_from_thread(
+            self.app.push_screen,
+            MessageDialog("Log Path", f"Couldn't open the share menu. Logs saved at:\n{log_file}{hint}"),
+        )
 
     def action_main_menu(self) -> None:
         # Pop back to the main menu screen itself, rather than assuming a
