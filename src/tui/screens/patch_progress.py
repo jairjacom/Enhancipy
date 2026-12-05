@@ -383,15 +383,27 @@ class PatchProgressScreen(BaseScreen):
             )
 
     def action_share_logs(self) -> None:
-        """Share patch_log.txt using termux-open if available."""
+        """Send patch_log.txt to the Android share sheet (Telegram, WhatsApp...)."""
         log_file = env.storage_dir / "patch_log.txt"
-        if log_file.exists() and shutil.which("termux-open"):
-            subprocess.run(["termux-open", "--send", str(log_file)], capture_output=True)
-            self.app.push_screen(MessageDialog("Share Logs", "Opened share menu with patch logs."))
-        elif log_file.exists():
-            self.app.push_screen(MessageDialog("Log Path", f"Logs saved at:\n{log_file}"))
-        else:
+        if not log_file.exists():
             self.app.push_screen(MessageDialog("Error", "No log file found!"))
+            return
+        title = f"EnhanciPy {log_file.name}"
+        cmds = []
+        if shutil.which("termux-share"):
+            cmds.append(["termux-share", "-a", "send", "-c", "text/plain", "-t", title, str(log_file)])
+        if shutil.which("termux-open"):
+            cmds.append(["termux-open", "--send", "--content-type", "text/plain", str(log_file)])
+        for cmd in cmds:
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if res.returncode == 0:
+                self.app.push_screen(MessageDialog("Share Logs", "Choose an app to share the patch log with."))
+                return
+        hint = "" if cmds else "\nInstall the Termux:API app and run: pkg install termux-api"
+        self.app.push_screen(MessageDialog("Log Path", f"Couldn't open the share menu. Logs saved at:\n{log_file}{hint}"))
 
     def action_main_menu(self) -> None:
         # Pop back to the main menu screen itself, rather than assuming a
