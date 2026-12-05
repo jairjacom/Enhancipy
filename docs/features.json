@@ -23,6 +23,12 @@
       "title": "Root or Shizuku",
       "how": "Only to install the patched app for you. Use `su`, or Shizuku running with its `rish` shell copied into Termux. Patching alone needs neither.",
       "optional": true
+    },
+    {
+      "id": "termux-api",
+      "title": "Termux:API",
+      "how": "Only to share the patch log. Install the Termux:API app, then run `pkg install termux-api` in Termux.",
+      "optional": true
     }
   ],
   "features": [
@@ -137,6 +143,14 @@
       "category": "patching",
       "summary": "The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice.",
       "requires": []
+    },
+    {
+      "id": "share-log",
+      "title": "Share the patch log",
+      "since": "v1.12.1",
+      "category": "patching",
+      "summary": "After patching, press Share Logs and your phone's share sheet opens with the patch log attached, so you can send it to Telegram, WhatsApp or any other app. The app stays responsive while it opens.",
+      "requires": ["termux-api"]
     }
   ]
 }
