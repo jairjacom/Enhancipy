@@ -398,24 +398,28 @@ class PatchProgressScreen(BaseScreen):
     @work(thread=True)
     def _share_log_worker(self, log_file: Path) -> None:
         """Run the share command off the UI thread so the TUI never freezes."""
-        title = f"EnhanciPy {log_file.name}"
         cmds = []
         if shutil.which("termux-share"):
-            cmds.append(["termux-share", "-a", "send", "-c", "text/plain", "-t", title, str(log_file)])
+            cmds.append(["termux-share", "-a", "send", "-c", "text/plain", str(log_file)])
         if shutil.which("termux-open"):
             cmds.append(["termux-open", "--send", "--content-type", "text/plain", str(log_file)])
         for cmd in cmds:
             start = time.monotonic()
+            detail = ""
             try:
                 # stdin=DEVNULL: don't let the child touch the TUI's tty.
                 res = subprocess.run(
                     cmd, capture_output=True, text=True, timeout=5,
                     stdin=subprocess.DEVNULL,
                 )
-                ok = res.returncode == 0
-            except (OSError, subprocess.SubprocessError):
+                # termux-share/termux-open exit 0 even on failure: judge by output.
+                out = f"{res.stdout}{res.stderr}".lower()
+                ok = res.returncode == 0 and "error" not in out and "nothing to share" not in out
+                detail = f"rc={res.returncode} out={res.stdout[:200]!r} err={res.stderr[:200]!r}"
+            except (OSError, subprocess.SubprocessError) as e:
                 ok = False
-            logger.info("share log: %s ok=%s in %.2fs", cmd[0], ok, time.monotonic() - start)
+                detail = f"{type(e).__name__}: {e}"
+            logger.info("share log: %s ok=%s in %.2fs %s", cmd[0], ok, time.monotonic() - start, detail)
             if ok:
                 self.app.call_from_thread(
                     self.app.push_screen,
