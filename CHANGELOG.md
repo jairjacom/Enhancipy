@@ -1,5 +1,15 @@
 # EnhanciPy Changelog
 
+## [v1.12.1] — Share Logs works again
+
+### Fixed
+
+- **Share Logs did nothing useful.** After patching, the Share Logs button
+  claimed to open the share menu but never did. It now opens your phone's
+  share sheet with the patch log attached, so you can pick Telegram,
+  WhatsApp or any other app. EnhanciPy no longer freezes while it opens,
+  and if sharing is not possible you are shown where the log is saved.
+
 ## [v1.12.0] — start without root, remembers your patch choices
 
 ### Added
