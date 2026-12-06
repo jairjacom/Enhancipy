@@ -73,7 +73,7 @@ APKs). `aria2c` is optional and makes downloads faster.
 ## Quick start
 
 ```
-pkg install git python openjdk-17 aria2
+pkg install git python openjdk-21 aria2
 git clone https://github.com/jairjacom/Enhancipy.git
 cd Enhancipy
 pip install -r requirements.txt
