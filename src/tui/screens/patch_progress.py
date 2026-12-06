@@ -58,6 +58,7 @@ class PatchProgressScreen(BaseScreen):
             yield Label(f"🚀 Patching [bold $enh-accent]{app_name} {app_ver}[/] with [bold $enh-accent-2]{source_name}[/]", classes="card-title")
             yield Label("Status: [bold $enh-warning]Initializing JVM & CLI Patcher...[/]", id="status-label", classes="card-desc")
             yield ProgressBar(total=100, show_eta=False, id="progress-bar")
+            yield Label("Elapsed: 0s", id="elapsed-label", classes="card-desc")
 
             with ButtonBar(id="action-buttons"):
                 yield Button("⚡ Install & Finalize [I]", id="btn-install", classes="btn-primary", disabled=True)
@@ -132,7 +133,25 @@ class PatchProgressScreen(BaseScreen):
         )
 
         self.patch_in_progress = True
+        self._start_elapsed_timer()
         self.run_patcher_worker(cfg)
+
+    @staticmethod
+    def _fmt_elapsed(secs: float) -> str:
+        m, s = divmod(int(secs), 60)
+        return f"{m}m {s:02d}s" if m else f"{s}s"
+
+    def _start_elapsed_timer(self) -> None:
+        self._t0 = time.monotonic()
+        self._elapsed_timer = self.set_interval(1.0, self._tick_elapsed)
+
+    def _tick_elapsed(self) -> None:
+        try:
+            self.query_one("#elapsed-label", Label).update(
+                f"Elapsed: {self._fmt_elapsed(time.monotonic() - self._t0)}"
+            )
+        except Exception:
+            pass
 
     def _show_reused_patch_state(self) -> None:
         """Reusing an already-patched APK (user picked 'Install' on the
@@ -174,6 +193,11 @@ class PatchProgressScreen(BaseScreen):
 
         def finalize_ui():
             try:
+                total = time.monotonic() - self._t0
+                self._elapsed_timer.stop()
+                self.query_one("#elapsed-label", Label).update(
+                    f"Patching took {self._fmt_elapsed(total)}"
+                )
                 pbar = self.query_one("#progress-bar", ProgressBar)
                 status_lbl = self.query_one("#status-label", Label)
                 btn_install = self.query_one("#btn-install", Button)

@@ -413,6 +413,8 @@ class PatcherEngine:
                         bufsize=1,
                     )
 
+                    patches_done = 0
+                    total_patches = len(cfg.enabled_patches)
                     if proc.stdout:
                         for line in proc.stdout:
                             log_f.write(line)
@@ -423,7 +425,16 @@ class PatcherEngine:
 
                             # Update progress hints
                             if progress_callback:
-                                if "Compiling resources" in clean_line:
+                                if "Applied:" in clean_line or "Failed:" in clean_line:
+                                    # Advance 0.5 -> 0.8 as each patch is processed
+                                    patches_done += 1
+                                    frac = min(patches_done / max(total_patches, 1), 1.0)
+                                    progress_callback(
+                                        0.5 + 0.3 * frac,
+                                        f"Patched {patches_done}/{total_patches}: "
+                                        f"{clean_line.split(':', 1)[-1].strip()}",
+                                    )
+                                elif "Compiling resources" in clean_line:
                                     progress_callback(0.2, "Compiling resources...")
                                 elif "Executing patches" in clean_line:
                                     progress_callback(0.5, "Executing patches...")
