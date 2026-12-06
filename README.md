@@ -29,6 +29,7 @@ you allow it, installs the result. You never leave Termux.
 | **Old Twitter and new X patches, kept apart** | When one patch bundle mixes patches for the old Twitter app and the new X app (crimera/piko does), the patch list shows one family at a time. Switch with the Family button and Recommended, Select All and Deselect All only touch the family you are viewing. | Nothing extra | v1.10.0 |
 | **Remembers your patch choices** | The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice. | Nothing extra | v1.12.0 |
 | **Share the patch log** | After patching, press Share Logs and your phone's share sheet opens with the patch log attached, so you can send it to Telegram, WhatsApp or any other app. The app stays responsive while it opens. | Termux:API | v1.12.1 |
+| **Live patch progress and timer** | The progress bar now moves as each patch is applied instead of sitting at 50%, and a timer shows how long patching has been running and how long it took. | Nothing extra | v1.12.2 |
 
 ### Sources
 

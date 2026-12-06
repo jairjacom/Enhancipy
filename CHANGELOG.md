@@ -1,5 +1,20 @@
 # EnhanciPy Changelog
 
+## [v1.12.2] — live patch progress and timer
+
+### Added
+
+- **Patching timer.** A counter shows how long patching has been running,
+  and how long it took once it finishes.
+
+### Fixed
+
+- **Progress bar stuck at 50%.** During patching the bar stayed at 50%
+  until the very end, then jumped to 100%. It now moves forward as each
+  patch is applied, and the status line shows which one is being done.
+- **Outdated install command in the README.** The quick start now installs
+  Java 21, which newer patch tools need.
+
 ## [v1.12.1] — Share Logs works again
 
 ### Fixed
