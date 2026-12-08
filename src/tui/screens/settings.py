@@ -134,7 +134,7 @@ class SettingsScreen(BaseScreen):
             self.app.push_screen(modal)
             self.run_auto_upgrade_worker(modal)
         elif result == "dependencies":
-            modal = ProgressModal("Runtime Dependencies", "Checking bin/aapt2 and bin/APKEditor.jar...")
+            modal = ProgressModal("Runtime Dependencies", "Checking bin/aapt2, bin/APKEditor.jar and the Reseam engine...")
             self.app.push_screen(modal)
             self.run_deps_worker(modal)
 
@@ -253,10 +253,16 @@ class SettingsScreen(BaseScreen):
                 f"Downloading {label}... {int(cur * 100 / total) if total else 0}%"
             )
         )
+        from src.reseam_runtime import get_runtime
+
+        report = get_runtime().health(progress=modal.update_message)
         self.app.call_from_thread(modal.safe_dismiss)
         self.app.call_from_thread(
             self.app.push_screen,
-            MessageDialog("Runtime Dependencies", f"{summary}\n\nLocation: {deps.bin_dir}"),
+            MessageDialog(
+                "Runtime Dependencies",
+                f"{summary}\n\nLocation: {deps.bin_dir}\n\nReseam engine:\n{report.summary()}",
+            ),
         )
 
     def action_theme_select(self) -> None:

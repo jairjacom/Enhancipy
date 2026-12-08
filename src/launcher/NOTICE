@@ -1,0 +1,32 @@
+enhancipy-reseam launcher
+=========================
+
+Copyright (C) 2026 EnhanciPy contributors
+
+This launcher is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See LICENSE in this directory.
+
+Upstream notice
+---------------
+This launcher links, in one JVM, against the Reseam SDK (app.reseam.sdk) and
+its native library. Those are not part of this repository: EnhanciPy fetches
+pinned, hash-checked copies from the upstream Maven registry on the user's
+device and never redistributes them.
+
+Copyright (C) 2026 Reseam contributors
+
+The Reseam engine is licensed under AGPL-3.0-or-later with additional terms
+(its NOTICE, section 7). In particular, modified versions must be marked as
+different and must not use the name "Reseam", and no trademark rights in
+"Reseam" or its logos are granted.
+
+This program is NOT Reseam, is not a modified copy of Reseam, and is not
+endorsed by or affiliated with the Reseam project. The name "Reseam" appears
+here only to say which SDK this launcher drives.
+
+Corresponding source
+--------------------
+The complete source of this launcher is the contents of this directory, as
+shipped in the EnhanciPy repository: https://github.com/jairjacom/Enhancipy

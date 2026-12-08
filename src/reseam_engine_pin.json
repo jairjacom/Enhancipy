@@ -1,3 +1,24 @@
 {
-  "engine": "1.4.1"
+  "engine": "1.4.1",
+  "min_java": 17,
+  "artifacts": {
+    "sdk": {
+      "coordinates": "app.reseam:reseam-sdk-android:1.4.1",
+      "type": "aar",
+      "repository": "https://git.reseam.app/api/packages/reseam/maven",
+      "sha256": "5f48c606d74d6665ee8212c153ffead548b2d6a562f6f6f2f9a443097ee1eb94"
+    },
+    "patch_sdk": {
+      "coordinates": "app.reseam:reseam-patch-sdk:1.4.1",
+      "type": "jar",
+      "repository": "https://git.reseam.app/api/packages/reseam/maven",
+      "sha256": "39bbc78dc9dc764606399f2cfda5db28988c71595ebe0ee85d81fbfe596c275b"
+    },
+    "kotlin_stdlib": {
+      "coordinates": "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",
+      "type": "jar",
+      "repository": "https://repo1.maven.org/maven2",
+      "sha256": "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
+    }
+  }
 }
