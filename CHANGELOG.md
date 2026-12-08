@@ -1,5 +1,18 @@
 # EnhanciPy Changelog
 
+## [v1.12.3] — Anddea works again
+
+### Fixed
+
+- **Anddea showed a release EnhanciPy cannot use.** Anddea's newest
+  releases moved to a patch format this version cannot run yet, so Anddea
+  showed that release but failed to fetch it. EnhanciPy now picks the
+  newest release it can actually use (the stable and pre-release lists each
+  show the right one), and the source list shows the version that will be
+  downloaded. Other sources behave the same way if they ever do this.
+- **Clearer message when nothing is usable.** If a source has no usable
+  release, you now get an explanation instead of a bare failure.
+
 ## [v1.12.2] — live patch progress and timer
 
 ### Added
