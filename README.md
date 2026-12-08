@@ -38,6 +38,7 @@ you allow it, installs the result. You never leave Termux.
 | **Manage Sources** | One screen lists every patch source, repositories and imported files alike. Add or delete any of them and the changes stay after updates. | Nothing extra | v1.7.0 |
 | **Import Patch File** | Use a `.mpp` patch bundle from your device as a source. The matching patcher is picked or downloaded for you. | Storage access | v1.4.0 |
 | **Older Versions** | Pin one of a source's 5 newest releases as a local source that stays on that version until you delete it. | Nothing extra | v1.8.0 |
+| **Always picks a release it can run** | For every source, EnhanciPy picks the newest release that has a patch file it can run, and shows that version in the source list. A source whose newest release is in a format EnhanciPy does not support yet no longer breaks: it falls back to its previous usable release. | Nothing extra | v1.12.3 |
 
 ### Getting the app
 
