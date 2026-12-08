@@ -2,7 +2,6 @@
   {
     "source": "Anddea",
     "repository": "anddea/revanced-patches",
-    "engine": "reseam",
     "public_key": "db2e5a51daef4effaae1e8bf487aa7483e56f706f2428f123174f0dea663241e",
     "api": {
       "json": "https://raw.githubusercontent.com/anddea/revanced-patches/refs/heads/main/patches-list.json",

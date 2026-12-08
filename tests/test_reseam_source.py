@@ -269,10 +269,10 @@ class TestLocalImport(ReseamBase):
 
 
 class TestStarterSources(unittest.TestCase):
-    def test_anddea_starter_ships_engine_and_key_and_fills_an_older_seed(self):
+    def test_anddea_starter_fills_an_older_seed_with_its_key_and_keeps_user_values(self):
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
-            starter = {"source": "Anddea", "repository": REPO, "engine": "reseam", "public_key": ANDDEA_KEY}
+            starter = {"source": "Anddea", "repository": REPO, "public_key": ANDDEA_KEY}
             (ws / "sources.json").write_text(json.dumps([starter]))
             # An install seeded before the starter had an engine and key, with a user tweak.
             (ws / "seeded_sources.json").write_text('["Anddea"]')
@@ -284,7 +284,7 @@ class TestStarterSources(unittest.TestCase):
     def test_repo_starter_list_carries_the_anddea_key(self):
         starters = json.loads((Path(__file__).resolve().parent.parent / "sources.json").read_text())
         anddea = next(s for s in starters if s["source"] == "Anddea")
-        self.assertEqual((anddea["engine"], anddea["public_key"]), ("reseam", ANDDEA_KEY))
+        self.assertEqual((anddea.get("engine"), anddea["public_key"]), (None, ANDDEA_KEY))  # auto engine: stable .mpp, dev .reseam
 
 
 if __name__ == "__main__":
