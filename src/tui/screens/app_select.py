@@ -20,7 +20,7 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Button, Input, Label, ListItem, ListView
 
 from src.antisplit import antisplit_mgr
-from src.apkmirror import apkmirror_scraper
+from src.apkmirror import apkmirror_scraper, is_wear_os_listing
 from src.assets import AssetReleaseInfo, assets_mgr
 from src.reseam import ENGINE_RESEAM, ReseamRefusal, bundle_apps, short_key
 from src.config import config
@@ -421,7 +421,10 @@ class AppSelectScreen(BaseScreen):
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
                 if isinstance(cached, list):
-                    resolved = {a["pkgName"]: a for a in cached if a.get("pkgName")}
+                    resolved = {
+                        a["pkgName"]: a for a in cached
+                        if a.get("pkgName") and not is_wear_os_listing(a.get("appName", ""), a.get("apkmirrorAppName", ""))
+                    }
             except Exception:
                 resolved = {}
 
