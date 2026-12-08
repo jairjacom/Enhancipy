@@ -23,12 +23,26 @@ USER_AGENT_GITHUB = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTM
 LOCAL_SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
 
 
-def pick_newest_release(data: Any) -> Optional[Dict[str, Any]]:
+def has_patch_bundle(release: Any) -> bool:
+    """True when a GitHub release ships a patches file an engine can run."""
+    if not isinstance(release, dict):
+        return False
+    for asset in release.get("assets") or []:
+        name = str(asset.get("name", ""))
+        if name.endswith(".asc") or name.endswith("-sources.jar"):
+            continue
+        if name.endswith((".mpp", ".rvp", ".jar")):
+            return True
+    return False
+
+
+def pick_newest_release(data: Any, require_bundle: bool = False) -> Optional[Dict[str, Any]]:
     """Newest published release of ANY channel from a ``/releases`` list.
 
     GitHub returns the list newest first, so the first usable entry wins: a
     stable build cut after the last dev build must beat that dev build.
-    Drafts and releases without assets are skipped.
+    Drafts and releases without assets are skipped. With ``require_bundle``
+    releases without a runnable patches file are skipped too.
     """
     if not isinstance(data, list):
         return None
@@ -37,7 +51,24 @@ def pick_newest_release(data: Any) -> Optional[Dict[str, Any]]:
             continue
         if rel.get("assets") == []:
             continue
+        if require_bundle and not has_patch_bundle(rel):
+            continue
         return rel
+    return None
+
+
+def pick_stable_release(data: Any) -> Optional[Dict[str, Any]]:
+    """Newest non-prerelease, non-draft release that ships a runnable bundle."""
+    if not isinstance(data, list):
+        return None
+    for rel in data:
+        if (
+            isinstance(rel, dict)
+            and not rel.get("prerelease")
+            and rel.get("draft") is not True
+            and has_patch_bundle(rel)
+        ):
+            return rel
     return None
 
 
@@ -351,7 +382,12 @@ class SourcesManager:
         return headers
 
     def fetch_latest_github_tag(self, repo: str) -> Tuple[str, int]:
-        """Fetch the latest release tag from GitHub."""
+        """Fetch the stable release tag: the newest non-prerelease with a runnable bundle.
+
+        ``/releases/latest`` is tried first; when that release has no patches file
+        an engine can run (a source that moved to a newer format), the release
+        list is walked instead.
+        """
         url = f"https://api.github.com/repos/{repo}/releases/latest"
         try:
             r = requests.get(url, headers=self._get_headers(), timeout=5)
@@ -363,7 +399,20 @@ class SourcesManager:
 
             if r.status_code == 200:
                 data = r.json()
-                return data.get("tag_name", ""), r.status_code
+                if has_patch_bundle(data):
+                    return data.get("tag_name", ""), r.status_code
+                list_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+                r_list = requests.get(list_url, headers=self._get_headers(), timeout=8)
+                config.log_github_api_call(
+                    list_url,
+                    int(r_list.headers.get("x-ratelimit-limit", 0)),
+                    int(r_list.headers.get("x-ratelimit-remaining", 0)),
+                    int(r_list.headers.get("x-ratelimit-reset", 0)),
+                )
+                if r_list.status_code == 200:
+                    rel = pick_stable_release(r_list.json())
+                    return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
+                return "", r_list.status_code
             return "", r.status_code
         except Exception:
             return "", 0
@@ -372,7 +421,8 @@ class SourcesManager:
         """Fetch the tag pre-release mode uses: the newest release of any channel.
 
         A stable release published after the last dev build is newer, so it
-        wins; see ``pick_newest_release``.
+        wins; see ``pick_newest_release``. Releases without a runnable patches
+        file are skipped.
         """
         url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
         try:
@@ -383,7 +433,7 @@ class SourcesManager:
             config.log_github_api_call(url, limit, rem, reset)
 
             if r.status_code == 200:
-                rel = pick_newest_release(r.json())
+                rel = pick_newest_release(r.json(), require_bundle=True)
                 return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
             return "", r.status_code
         except Exception:

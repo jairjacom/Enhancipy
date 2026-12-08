@@ -19,7 +19,7 @@ import requests
 
 from src.config import config
 from src.environment import env
-from src.sources import SourceInfo, pick_newest_release, sources_mgr
+from src.sources import SourceInfo, has_patch_bundle, pick_newest_release, sources_mgr
 from src.utils import (
     DownloadResult,
     download_file,
@@ -361,19 +361,6 @@ class AssetsManager:
     # --- Fetch Release Info ---
 
     @staticmethod
-    def has_patch_bundle(release: Any) -> bool:
-        """True when a GitHub release ships a patches file an engine can run."""
-        if not isinstance(release, dict):
-            return False
-        for asset in release.get("assets") or []:
-            name = str(asset.get("name", ""))
-            if name.endswith(".asc") or name.endswith("-sources.jar"):
-                continue
-            if name.endswith((".mpp", ".rvp", ".jar")):
-                return True
-        return False
-
-    @staticmethod
     def _select_github_release(
         data: Any, want_prerelease: bool, require_bundle: bool = False
     ) -> Optional[Dict[str, Any]]:
@@ -390,7 +377,7 @@ class AssetsManager:
           the list).
         """
         if isinstance(data, dict):
-            if require_bundle and not AssetsManager.has_patch_bundle(data):
+            if require_bundle and not has_patch_bundle(data):
                 return None
             return data
         if not isinstance(data, list) or not data:
@@ -398,7 +385,7 @@ class AssetsManager:
         if require_bundle:
             data = [
                 r for r in data
-                if isinstance(r, dict) and r.get("draft") is not True and AssetsManager.has_patch_bundle(r)
+                if isinstance(r, dict) and r.get("draft") is not True and has_patch_bundle(r)
             ]
             if not data:
                 return None
