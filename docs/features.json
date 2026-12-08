@@ -159,6 +159,14 @@
       "category": "patching",
       "summary": "The progress bar now moves as each patch is applied instead of sitting at 50%, and a timer shows how long patching has been running and how long it took.",
       "requires": []
+    },
+    {
+      "id": "usable-release",
+      "title": "Always picks a release it can run",
+      "since": "v1.12.3",
+      "category": "sources",
+      "summary": "For every source, EnhanciPy picks the newest release that has a patch file it can run, and shows that version in the source list. A source whose newest release is in a format EnhanciPy does not support yet no longer breaks: it falls back to its previous usable release.",
+      "requires": []
     }
   ]
 }

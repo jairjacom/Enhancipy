@@ -97,7 +97,11 @@ class AppSelectScreen(BaseScreen):
                         "Re-import it from Patch App → Import Patch File [I]."
                     )
                 else:
-                    msg = f"Failed to fetch release info for {self.active_source}!"
+                    msg = (
+                        f"No usable release found for {self.active_source}.\n\n"
+                        "Either the network failed, or the source's newest releases use a "
+                        "patch format this version of EnhanciPy cannot run yet."
+                    )
                 self.app.call_from_thread(modal.safe_dismiss)
                 self.app.call_from_thread(
                     self.app.push_screen,
