@@ -20,6 +20,7 @@ from src.assets import assets_mgr
 from src.config import config
 from src.theme import palette
 from src.patch_family import LEGACY, NEWX, split_families
+from src.reseam import ENGINE_RESEAM
 from src.patches import patches_mgr
 from src.tui.screens.base import BaseScreen
 from src.tui.widgets.dialogs import MessageDialog, PatchDescriptionDialog
@@ -160,6 +161,11 @@ class PatchSelectScreen(BaseScreen):
             yield Label("Select a patch above to view its details.", id="patch-desc-label", classes="card-desc")
 
     def on_mount(self) -> None:
+        if getattr(self.app, "selected_app", {}).get("engine") == ENGINE_RESEAM:
+            # Reseam patches are chosen by id in a later step; for now the bundle's
+            # defaults are applied, so go straight to patching.
+            self.app.call_after_refresh(self.app.switch_screen, "patch_progress_screen")
+            return
         self.load_patches()
 
     def load_patches(self) -> None:

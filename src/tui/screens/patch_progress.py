@@ -108,16 +108,25 @@ class PatchProgressScreen(BaseScreen):
             cli_jars = list(assets_mgr.assets_dir.glob("CLI-*.jar"))
         src_dir = assets_mgr.assets_dir / source_name
         patch_files = list(src_dir.glob("Patches-*.*"))
-        patch_bins = [p for p in patch_files if p.suffix.lower() in [".jar", ".rvp", ".mpp"]]
+        patch_bins = [p for p in patch_files if p.suffix.lower() in [".jar", ".rvp", ".mpp", ".reseam"]]
 
-        if not cli_jars or not patch_bins or not Path(input_apk).exists():
+        if not patch_bins or not Path(input_apk).exists():
             self.app.push_screen(
                 MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
             )
             return
 
-        latest_cli_jar = max(cli_jars, key=lambda p: p.stat().st_mtime)
         latest_patch_bin = max(patch_bins, key=lambda p: p.stat().st_mtime)
+        # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
+        if latest_patch_bin.suffix.lower() == ".reseam":
+            latest_cli_jar = None
+        elif cli_jars:
+            latest_cli_jar = max(cli_jars, key=lambda p: p.stat().st_mtime)
+        else:
+            self.app.push_screen(
+                MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
+            )
+            return
 
         cfg = PatchExecutionConfig(
             source_name=source_name,

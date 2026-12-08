@@ -65,7 +65,10 @@ echo "stub-java $*" >> "$STUB_LOG"
 case "$1" in
   -version) echo 'openjdk version "'"${{STUB_JAVA_VERSION:-17.0.21.1}}"'" 2026-11-17' >&2; exit 0;;
 esac
-if [ -n "$STUB_LAUNCHER_JSON" ]; then echo "$STUB_LAUNCHER_JSON"; else echo '{{"ok":true,"message":"engine self-test passed"}}'; fi
+if [ -n "$STUB_LAUNCHER_FILE" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$STUB_LAUNCHER_FILE"
+elif [ -n "$STUB_LAUNCHER_JSON" ]; then echo "$STUB_LAUNCHER_JSON"; else echo '{{"ok":true,"message":"engine self-test passed"}}'; fi
+if [ -n "$STUB_WRITE_OUT" ]; then : > "$STUB_WRITE_OUT"; fi
 exit "${{STUB_LAUNCHER_EXIT:-0}}"
 """
 
@@ -99,7 +102,8 @@ class RuntimeCase(unittest.TestCase):
         )
         env.start()
         self.addCleanup(env.stop)
-        for k in ("STUB_JAVA_VERSION", "STUB_JAVAC_VERSION", "STUB_LAUNCHER_JSON", "STUB_LAUNCHER_EXIT"):
+        for k in ("STUB_JAVA_VERSION", "STUB_JAVAC_VERSION", "STUB_LAUNCHER_JSON", "STUB_LAUNCHER_EXIT",
+                  "STUB_LAUNCHER_FILE", "STUB_WRITE_OUT"):
             os.environ.pop(k, None)
         self.files = dict(FILES)
         self.rt = self.runtime()

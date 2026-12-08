@@ -157,11 +157,8 @@ def is_reseam_bundle(path: Path) -> bool:
         return False
 
 
-def read_manifest(path: Path) -> ReseamManifest:
-    """Read name, version, engine and signer key from a ``.reseam`` bundle.
-
-    Raises ValueError with a user-facing message when the file is not a usable bundle.
-    """
+def _read_bundle_files(path: Path) -> Tuple[Dict[str, Any], str]:
+    """(manifest.toml as a dict, signer key hex) of a bundle, or ValueError with a user-facing message."""
     if not is_reseam_bundle(path):
         raise ValueError("Not a Reseam patch bundle.")
     try:
@@ -177,6 +174,15 @@ def read_manifest(path: Path) -> ReseamManifest:
         raise ValueError("Reseam bundle manifest is not valid.")
     except (zipfile.BadZipFile, OSError):
         raise ValueError("Not a valid Reseam bundle (not a zip archive).")
+    return manifest, key
+
+
+def read_manifest(path: Path) -> ReseamManifest:
+    """Read name, version, engine and signer key from a ``.reseam`` bundle.
+
+    Raises ValueError with a user-facing message when the file is not a usable bundle.
+    """
+    manifest, key = _read_bundle_files(path)
     section = manifest.get("bundle")
     section = section if isinstance(section, dict) else {}
     version = str(section.get("version") or "").strip()
@@ -191,6 +197,62 @@ def read_manifest(path: Path) -> ReseamManifest:
         engine=engine,
         public_key=key,
     )
+
+
+SUPPORTED_MANIFEST_FORMAT = 1
+
+
+def _bundle_patches(path: Path) -> List[Dict[str, Any]]:
+    """The patch entries of a bundle's manifest, refusing a manifest format this EnhanciPy does not know."""
+    manifest, _ = _read_bundle_files(path)
+    section = manifest.get("bundle")
+    fmt = section.get("format_version") if isinstance(section, dict) else None
+    if fmt != SUPPORTED_MANIFEST_FORMAT:
+        raise ReseamRefusal(
+            f"This patch bundle uses manifest format {fmt!r}, which this EnhanciPy cannot read.\n\n"
+            "Update EnhanciPy, then try again."
+        )
+    return [p for p in manifest.get("patches") or [] if isinstance(p, dict)]
+
+
+def _packages(patch: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """The apps a patch names, or None for a universal patch."""
+    compat = patch.get("compatibility")
+    if isinstance(compat, dict) and compat.get("kind") == "packages":
+        return [e for e in compat.get("packages") or [] if isinstance(e, dict)]
+    return None
+
+
+def bundle_apps(path: Path) -> List[Dict[str, Any]]:
+    """Apps a bundle patches, as ``[{"pkgName", "versions"}]`` (same shape as the other engines' lists).
+
+    Versions are the union over the bundle's patches in first-seen order; universal patches
+    name no app. Raises ReseamRefusal for a manifest format this EnhanciPy does not know.
+    """
+    versions: Dict[str, List[str]] = {}
+    for patch in _bundle_patches(path):
+        for entry in _packages(patch) or []:
+            seen = versions.setdefault(str(entry.get("package")), [])
+            for version in entry.get("versions") or []:
+                if version not in seen:
+                    seen.append(str(version))
+    return [{"pkgName": pkg, "versions": versions[pkg]} for pkg in sorted(versions)]
+
+
+def default_patch_ids(path: Path, package: str) -> List[str]:
+    """Ids of the patches the bundle enables by default for ``package``, in bundle order.
+
+    That is every visible patch that is on by default and either names the app or is
+    universal. Hidden patches are dependencies, which the engine pulls in itself.
+    """
+    ids: List[str] = []
+    for patch in _bundle_patches(path):
+        if not patch.get("enabled_by_default") or patch.get("hidden"):
+            continue
+        apps = _packages(patch)
+        if apps is None or any(e.get("package") == package for e in apps):
+            ids.append(str(patch.get("id")))
+    return ids
 
 
 # ------------------------------------------------------------------- engine

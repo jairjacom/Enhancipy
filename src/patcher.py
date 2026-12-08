@@ -15,10 +15,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from src import reseam
 from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
 from src.features import KeystoreManager
+from src.reseam_patch import PatchJob, ensure_engine_key
+from src.reseam_patch import run_patch as run_reseam_patch
+from src.reseam_runtime import ReseamRuntimeError, get_runtime
 from src.utils import run_command
 
 REVANCIFY_KEYSTORE = "revancify.keystore"
@@ -144,7 +148,7 @@ class PatchExecutionConfig:
     pkg_name: str
     input_apk_path: Path
     output_apk_path: Path
-    cli_jar: Path
+    cli_jar: Optional[Path]  # None for a Reseam bundle: the launcher is the engine
     patches_file: Path
     enabled_patches: Set[str]
     patch_options: List[Dict[str, Any]]
@@ -291,6 +295,53 @@ class PatcherEngine:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.log_file.write_text("\n".join(header) + "\n", encoding="utf-8")
 
+    def _run_reseam(
+        self,
+        cfg: PatchExecutionConfig,
+        log_callback: Optional[Callable[[str], None]],
+        progress_callback: Optional[Callable[[float, str], None]],
+    ) -> Tuple[bool, str]:
+        """Patch with a Reseam bundle through the launcher (see src/reseam_patch.py)."""
+        trusted_key = assets_mgr.trust.pinned(cfg.source_name)
+        if not trusted_key:
+            return False, (
+                f"No trusted signer key is on record for '{cfg.source_name}'.\n\n"
+                "Fetch the source's patches again from Patch App, then retry."
+            )
+        try:
+            key_file, key_password = ensure_engine_key(self.storage_dir)
+        except ReseamRuntimeError as e:
+            return False, str(e)
+        enabled_ids = reseam.default_patch_ids(cfg.patches_file, cfg.pkg_name)
+        heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()
+
+        specs = env.get_device_specs()
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.log_file.write_text(
+            "\n".join([
+                "ENHANCIFY PATCHING LOGS (Reseam bundle)",
+                f"Device        : {specs.device_brand} {specs.device_name} ({specs.arch})",
+                f"Available RAM : {specs.available_ram_mb} MB, heap {heap_mb} MB, {gc_mode}",
+                f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
+                f"Source        : {cfg.source_name}",
+                f"Bundle        : {cfg.patches_file.name}",
+                f"Patches       : {len(enabled_ids)} enabled by default",
+                "",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        job = PatchJob(
+            apk=cfg.input_apk_path,
+            bundle=cfg.patches_file,
+            trusted_key=trusted_key,
+            abi=env.get_arch(),
+            output=cfg.output_apk_path,
+            signing_p12=key_file,
+            signing_password=key_password,
+            enabled_ids=enabled_ids,
+        )
+        return run_reseam_patch(get_runtime(), job, jvm_args, self.log_file, log_callback, progress_callback)
+
     def run_patch(
         self,
         cfg: PatchExecutionConfig,
@@ -305,6 +356,9 @@ class PatcherEngine:
                     f"Use Custom Keystore is on, but the keystore can't be used:\n{reason}\n\n"
                     "Fix it in Keystore Manager or turn off 'Use Custom Keystore'."
                 )
+
+        if cfg.patches_file.suffix == ".reseam":
+            return self._run_reseam(cfg, log_callback, progress_callback)
 
         if not shutil.which("java"):
             return False, "Java runtime (OpenJDK 17/21/25) not found in PATH!"

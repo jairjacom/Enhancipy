@@ -22,7 +22,7 @@ from textual.widgets import Button, Input, Label, ListItem, ListView
 from src.antisplit import antisplit_mgr
 from src.apkmirror import apkmirror_scraper
 from src.assets import AssetReleaseInfo, assets_mgr
-from src.reseam import ENGINE_RESEAM, ReseamRefusal, short_key
+from src.reseam import ENGINE_RESEAM, ReseamRefusal, bundle_apps, short_key
 from src.config import config
 from src.sources import sources_mgr
 from src.theme import palette
@@ -268,30 +268,43 @@ class AppSelectScreen(BaseScreen):
     def _continue_after_download(self, rel: AssetReleaseInfo) -> None:
         """Phase 3: parse patches list (API or CLI) with gradient spinner."""
         if rel.engine == ENGINE_RESEAM:
-            self._reseam_ready(rel)
+            modal = ProgressModal("Reading Patches", f"Reading {rel.source_name}'s patch bundle...")
+            self.app.push_screen(modal)
+            self.run_reseam_worker(modal, rel)
             return
         active_source = self.active_source
         parse_modal = ParseProgressModal(active_source, from_cli=True)
         self.app.push_screen(parse_modal)
         self.run_parse_worker(parse_modal, rel, active_source)
 
-    def _reseam_ready(self, rel: AssetReleaseInfo) -> None:
-        """UI thread: verify a Reseam bundle (signer, engine) before anything uses it."""
+    @work(thread=True)
+    def run_reseam_worker(self, modal: ProgressModal, rel: AssetReleaseInfo) -> None:
+        """Verify the bundle (signer, engine), then list the apps it patches."""
+        first_use = not assets_mgr.trust.pinned(rel.source_name)
         try:
             manifest = assets_mgr.verify_reseam_bundle(rel)
+            entries = bundle_apps(assets_mgr.reseam_bundle_path(rel))
+            self._load_apps_from_entries(entries, rel, rel.source_name, engine=ENGINE_RESEAM)
         except ReseamRefusal as e:
-            self.app.push_screen(MessageDialog("Source Refused", str(e)))
+            self.app.call_from_thread(modal.safe_dismiss)
+            self.app.call_from_thread(self.app.push_screen, MessageDialog("Source Refused", str(e)))
             return
-        self.app.push_screen(
-            MessageDialog(
-                "Reseam Source Ready",
-                f"{rel.source_name} {manifest.version} is downloaded; its signer key "
-                f"({short_key(manifest.public_key)}) matches the trusted one and its engine "
-                f"({manifest.engine}) is supported.\n\n"
-                "The engine checks the bundle's signature when it patches. "
-                "Patching Reseam bundles is not available in this build yet.",
+        except Exception as e:
+            self.app.call_from_thread(modal.safe_dismiss)
+            self.app.call_from_thread(self.app.push_screen, MessageDialog("Error", f"Asset load failed: {e}"))
+            return
+        self.app.call_from_thread(modal.safe_dismiss)
+        self.app.call_from_thread(self.filter_and_display_apps)
+        if first_use:
+            self.app.call_from_thread(
+                self.app.push_screen,
+                MessageDialog(
+                    "Signer Trusted",
+                    f"{rel.source_name} signs its patches with key {short_key(manifest.public_key)}.\n\n"
+                    "EnhanciPy now only runs bundles from this source that are signed by that key. "
+                    "If the source ever changes its key you will be asked to add it again.",
+                ),
             )
-        )
 
     @work(thread=True)
     def run_parse_worker(
@@ -331,47 +344,7 @@ class AppSelectScreen(BaseScreen):
                 return
 
             if patches_json:
-                apps = []
-                for entry in patches_json:
-                    pname = entry.get("pkgName")
-                    if pname:
-                        parts = pname.split(".")
-                        clean_name = parts[-1].capitalize()
-                        # Generic last segments (very common Play Store suffix,
-                        # e.g. ch.protonmail.android) collapse many unrelated
-                        # apps to the same useless name — fall back one segment.
-                        if clean_name.lower() in ("android", "app", "apps", "mobile") and len(parts) >= 2:
-                            clean_name = parts[-2].capitalize()
-                        pl = pname.lower()
-                        if "youtube" in pl:
-                            clean_name = (
-                                "YouTube" if "music" not in pl else "YouTube Music"
-                            )
-                        elif "twitter" in pl or clean_name.lower() == "x":
-                            clean_name = "Twitter / X"
-                        elif "reddit" in pl:
-                            clean_name = "Reddit"
-                        elif "spotify" in pl:
-                            clean_name = "Spotify"
-
-                        # Fallback slug only — APKMirror's real category slug
-                        # (fetched below) rarely matches the package name, e.g.
-                        # com.twitter.android -> "twitter" not "twitter-/-x",
-                        # com.instagram.android -> "instagram-instagram" not
-                        # "instagram". Guessing it breaks the version fetch.
-                        apkmirror_name = clean_name.lower().replace(" / ", "-").replace(" ", "-")
-                        apps.append(
-                            {
-                                "pkgName": pname,
-                                "appName": clean_name,
-                                "apkmirrorAppName": apkmirror_name,
-                                "versions": entry.get("versions", []),
-                            }
-                        )
-
-                self._resolve_apkmirror_names(apps, rel, active_source)
-
-                self.apps_data = sorted(apps, key=lambda x: x["appName"])
+                self._load_apps_from_entries(patches_json, rel, active_source)
         except Exception as e:
             self.app.call_from_thread(
                 self.app.push_screen,
@@ -380,6 +353,53 @@ class AppSelectScreen(BaseScreen):
         finally:
             if not cancelled:
                 self.app.call_from_thread(self.filter_and_display_apps)
+
+    def _load_apps_from_entries(
+        self, entries: List[Dict[str, Any]], rel: AssetReleaseInfo, active_source: str, engine: str = ""
+    ) -> None:
+        """Turn ``[{pkgName, versions}]`` into the app list (any engine). Runs in a worker thread."""
+        apps = []
+        for entry in entries:
+            pname = entry.get("pkgName")
+            if pname:
+                parts = pname.split(".")
+                clean_name = parts[-1].capitalize()
+                # Generic last segments (very common Play Store suffix,
+                # e.g. ch.protonmail.android) collapse many unrelated
+                # apps to the same useless name — fall back one segment.
+                if clean_name.lower() in ("android", "app", "apps", "mobile") and len(parts) >= 2:
+                    clean_name = parts[-2].capitalize()
+                pl = pname.lower()
+                if "youtube" in pl:
+                    clean_name = (
+                        "YouTube" if "music" not in pl else "YouTube Music"
+                    )
+                elif "twitter" in pl or clean_name.lower() == "x":
+                    clean_name = "Twitter / X"
+                elif "reddit" in pl:
+                    clean_name = "Reddit"
+                elif "spotify" in pl:
+                    clean_name = "Spotify"
+
+                # Fallback slug only — APKMirror's real category slug
+                # (fetched below) rarely matches the package name, e.g.
+                # com.twitter.android -> "twitter" not "twitter-/-x",
+                # com.instagram.android -> "instagram-instagram" not
+                # "instagram". Guessing it breaks the version fetch.
+                apkmirror_name = clean_name.lower().replace(" / ", "-").replace(" ", "-")
+                app = {
+                    "pkgName": pname,
+                    "appName": clean_name,
+                    "apkmirrorAppName": apkmirror_name,
+                    "versions": entry.get("versions", []),
+                }
+                if engine:
+                    app["engine"] = engine
+                apps.append(app)
+
+        self._resolve_apkmirror_names(apps, rel, active_source)
+
+        self.apps_data = sorted(apps, key=lambda x: x["appName"])
 
     def _resolve_apkmirror_names(
         self, apps: List[Dict[str, Any]], rel: AssetReleaseInfo, active_source: str
@@ -555,6 +575,7 @@ class AppSelectScreen(BaseScreen):
             "imported_file": apk_path,
             "version": meta.version_name,
             "extension": meta.extension,
+            **({"engine": ENGINE_RESEAM} if getattr(self.release_info, "engine", "") == ENGINE_RESEAM else {}),
         }
         self.app.push_screen("patch_select_screen")
 

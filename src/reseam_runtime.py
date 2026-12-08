@@ -322,14 +322,26 @@ class ReseamRuntime:
                     shutil.rmtree(old, ignore_errors=True)
         return out, True
 
-    def launcher_command(self, java: str, d: Path, launcher: Path, *args: str) -> List[str]:
+    def launcher_command(
+        self, java: str, d: Path, launcher: Path, *args: str, jvm_args: Optional[List[str]] = None
+    ) -> List[str]:
         cp = [*self.classpath(d), launcher / "classes"]
         return [
-            java, "--enable-native-access=ALL-UNNAMED", "-Xmx256m",
+            java, "--enable-native-access=ALL-UNNAMED", *(jvm_args or ["-Xmx256m"]),
             f"-Djava.library.path={d / 'lib'}",
             "-cp", os.pathsep.join(map(str, cp)),
             LAUNCHER_CLASS, *args,
         ]
+
+    def prepare(self, progress: Optional[Callable[[str], None]] = None) -> Tuple[str, Path, Path]:
+        """(java, engine dir, launcher dir), fetching and compiling whatever is missing.
+
+        Raises ReseamRuntimeError (message names the tool or file) or OSError.
+        """
+        (java, _), (javac, _) = self.tools()
+        d, _ = self.ensure_artifacts(progress)
+        launcher, _ = self.ensure_launcher(d, javac, progress)
+        return java, d, launcher
 
     # ----------------------------------------------------------------- health
 

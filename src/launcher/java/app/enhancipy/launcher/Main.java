@@ -12,14 +12,45 @@
  */
 package app.enhancipy.launcher;
 
+import app.reseam.sdk.Abi;
+import app.reseam.sdk.InstallMethod;
+import app.reseam.sdk.LogLevel;
+import app.reseam.sdk.PatchOutcome;
+import app.reseam.sdk.PatchOutput;
+import app.reseam.sdk.PatchPreset;
+import app.reseam.sdk.PatchRef;
+import app.reseam.sdk.PatchRequest;
+import app.reseam.sdk.PatchResult;
+import app.reseam.sdk.PatchSelection;
+import app.reseam.sdk.PatchStatus;
+import app.reseam.sdk.Problem;
 import app.reseam.sdk.ReseamAndroidHost;
 import app.reseam.sdk.ReseamSdkKt;
+import app.reseam.sdk.RunEvent;
+import app.reseam.sdk.SdkError;
+import app.reseam.sdk.SigningIdentity;
+import app.reseam.sdk.Trust;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 
 /**
  * Command-line entry point. EnhanciPy talks to it only through arguments,
  * JSON on stdout and the exit codes below; nothing of the SDK crosses that line.
  *
- * Commands: health. (inspect and patch follow in later changes.)
+ * <pre>
+ * health
+ * (inspect, which needs an APK, follows with patch selection)
+ * patch   --apk FILE --bundle FILE --trust KEY --abi ABI --out FILE
+ *         --signing-p12 FILE --signing-password PW
+ *         --enable ID [--enable ID]... [--disable ID]...
+ *         [--ignore-versions] [--leave-out-failed]
+ * </pre>
+ *
+ * Every line on stdout is one JSON object. {@code patch} streams
+ * {@code {"event":...}} lines (phase, patch_started, patch_finished, log, info)
+ * and ends with {@code {"event":"result","ok":...}}.
  */
 public final class Main {
     /** Exit codes. Keep in step with LauncherExit in src/reseam_runtime.py. */
@@ -36,17 +67,92 @@ public final class Main {
 
     private Main() {}
 
+    /** A command-line mistake; reported with exit code USAGE. */
+    private static final class UsageException extends Exception {
+        UsageException(String message) {
+            super(message);
+        }
+    }
+
     public static void main(String[] args) {
         int code;
-        if (args.length == 1 && args[0].equals("health")) {
-            code = health();
-        } else {
-            System.out.println(json(false, "usage: Main health"));
+        try {
+            if (args.length == 0) {
+                throw new UsageException("usage: Main health | patch ...");
+            }
+            Args parsed = Args.parse(args, 1);
+            switch (args[0]) {
+                case "health":
+                    code = health();
+                    break;
+                case "patch":
+                    code = guarded(() -> patch(parsed));
+                    break;
+                default:
+                    throw new UsageException("unknown command: " + args[0]);
+            }
+        } catch (UsageException e) {
+            System.out.println(json(false, e.getMessage()));
             code = USAGE;
         }
         System.out.flush();
         System.exit(code);
     }
+
+    private interface Command {
+        int run() throws Exception;
+    }
+
+    /** Runs a command and turns every failure into one JSON line plus the matching exit code. */
+    private static int guarded(Command command) {
+        try {
+            ReseamAndroidHost.setClassLoader(Main.class.getClassLoader());
+        } catch (Throwable t) {
+            System.out.println(result(false, "engine failed to start: " + t, List.of()));
+            return ENGINE_INIT_FAILED;
+        }
+        try {
+            return command.run();
+        } catch (UsageException e) {
+            System.out.println(result(false, e.getMessage(), List.of()));
+            return USAGE;
+        } catch (SdkError e) {
+            Problem problem = e.getProblem();
+            List<String> failed = new ArrayList<>();
+            if (problem instanceof Problem.PatchesFailed) {
+                for (PatchRef ref : ((Problem.PatchesFailed) problem).getPatches()) {
+                    failed.add(ref.getId());
+                }
+            }
+            System.out.println(result(false, String.valueOf(e.getMessage()), failed));
+            return exitFor(problem);
+        } catch (OutOfMemoryError e) {
+            System.out.println(result(false, "OutOfMemoryError: the patcher ran out of memory", List.of()));
+            return PATCH_FAILED;
+        } catch (Throwable t) {
+            System.out.println(result(false, "unexpected failure: " + t, List.of()));
+            return PATCH_FAILED;
+        }
+    }
+
+    private static int exitFor(Problem problem) {
+        if (problem instanceof Problem.UntrustedBundle
+                || problem instanceof Problem.EngineTooOld
+                || problem instanceof Problem.BundleTooOld) {
+            return UNTRUSTED_OR_ENGINE_MISMATCH;
+        }
+        if (problem instanceof Problem.UnreadableApk || problem instanceof Problem.UnreadableBundle) {
+            return DOWNLOAD_OR_IO_FAILED;
+        }
+        if (problem instanceof Problem.UnknownAbi
+                || problem instanceof Problem.UnknownPreset
+                || problem instanceof Problem.SingleFileComponents) {
+            return USAGE;
+        }
+        return PATCH_FAILED;
+    }
+
+    // ------------------------------------------------------------------ health
 
     /** Loads the engine and runs one native call whose answer is known in advance. */
     private static int health() {
@@ -63,6 +169,95 @@ public final class Main {
             System.out.println(json(false, "engine failed to start: " + t));
             return ENGINE_INIT_FAILED;
         }
+    }
+
+    // ------------------------------------------------------------------- patch
+
+    private static int patch(Args args) throws Exception {
+        String apk = args.required("apk");
+        String bundle = args.required("bundle");
+        String outFile = args.required("out");
+        Abi abi = abi(args.required("abi"));
+        Trust trust = new Trust(args.all("trust"));
+        SigningIdentity signing = new SigningIdentity.Pkcs12(
+                args.required("signing-p12"), args.required("signing-password"));
+
+        // Only the ids EnhanciPy sends are enabled; the bundle's own presets are not used.
+        PatchSelection selection = new PatchSelection(
+                PatchPreset.NONE, args.all("enable"), args.all("disable"), new HashMap<>(), args.flag("ignore-versions"));
+
+        PatchRequest request = new PatchRequest(
+                apk, List.of(), List.of(bundle), trust, selection, new PatchOutput.SingleFile(outFile),
+                List.of(abi), signing, false, InstallMethod.INSTALL, args.flag("leave-out-failed"), false);
+
+        PatchOutcome outcome = ReseamSdkKt.patch(request, Main::emit);
+
+        List<String> failed = new ArrayList<>();
+        int applied = 0;
+        for (PatchResult r : outcome.getResults()) {
+            if (r.getStatus() instanceof PatchStatus.Applied) {
+                applied++;
+            } else if (r.getStatus() instanceof PatchStatus.Failed) {
+                failed.add(r.getPatch().getId());
+            }
+        }
+        System.out.println(result(true, applied + " patches applied", failed));
+        return OK;
+    }
+
+    /** One event line per SDK event. Debug and info chatter is dropped: it is megabytes on a big app. */
+    private static void emit(RunEvent event) {
+        String line = null;
+        if (event instanceof RunEvent.PhaseStarted) {
+            line = "{\"event\":\"phase\",\"phase\":" + quote(((RunEvent.PhaseStarted) event).getPhase().name()) + "}";
+        } else if (event instanceof RunEvent.PatchStarted) {
+            line = "{\"event\":\"patch_started\",\"id\":" + quote(((RunEvent.PatchStarted) event).getPatch().getId()) + "}";
+        } else if (event instanceof RunEvent.PatchFinished) {
+            RunEvent.PatchFinished finished = (RunEvent.PatchFinished) event;
+            PatchStatus status = finished.getStatus();
+            String name = "applied";
+            String reason = "";
+            if (status instanceof PatchStatus.Failed) {
+                name = "failed";
+                reason = ((PatchStatus.Failed) status).getReason();
+            } else if (status instanceof PatchStatus.Skipped) {
+                name = "skipped";
+                reason = ((PatchStatus.Skipped) status).getReason();
+            }
+            line = "{\"event\":\"patch_finished\",\"id\":" + quote(finished.getPatch().getId())
+                    + ",\"status\":" + quote(name) + ",\"reason\":" + quote(reason) + "}";
+        } else if (event instanceof RunEvent.PatchLog) {
+            app.reseam.sdk.LogEntry entry = ((RunEvent.PatchLog) event).getField0();
+            if (entry.getLevel() == LogLevel.WARN) {
+                line = "{\"event\":\"log\",\"level\":\"WARN\",\"id\":" + quote(entry.getPatch().getId())
+                        + ",\"message\":" + quote(entry.getMessage()) + "}";
+            }
+        } else if (event instanceof RunEvent.Info) {
+            line = "{\"event\":\"info\",\"message\":" + quote(((RunEvent.Info) event).getMessage()) + "}";
+        }
+        if (line != null) {
+            System.out.println(line);
+            System.out.flush();
+        }
+    }
+
+    private static Abi abi(String name) throws UsageException {
+        Abi abi = ReseamSdkKt.abiNamed(name);
+        if (abi == null) {
+            throw new UsageException("unknown ABI: " + name);
+        }
+        return abi;
+    }
+
+    // -------------------------------------------------------------------- json
+
+    private static String result(boolean ok, String message, List<String> failed) {
+        StringBuilder out = new StringBuilder("{\"event\":\"result\",\"ok\":").append(ok)
+                .append(",\"message\":").append(quote(message)).append(",\"failed\":[");
+        for (int i = 0; i < failed.size(); i++) {
+            out.append(i == 0 ? "" : ",").append(quote(failed.get(i)));
+        }
+        return out.append("]}").toString();
     }
 
     private static String json(boolean ok, String message) {
@@ -84,5 +279,53 @@ public final class Main {
             }
         }
         return out.append('"').toString();
+    }
+
+    // -------------------------------------------------------------------- args
+
+    /** {@code --name value} pairs (repeatable) and bare {@code --flag}s. */
+    private static final class Args {
+        private final java.util.Map<String, List<String>> values = new HashMap<>();
+
+        static Args parse(String[] argv, int from) throws UsageException {
+            Args parsed = new Args();
+            for (int i = from; i < argv.length; i++) {
+                if (!argv[i].startsWith("--")) {
+                    throw new UsageException("unexpected argument: " + argv[i]);
+                }
+                String name = argv[i].substring(2);
+                boolean isFlag = name.equals("ignore-versions") || name.equals("leave-out-failed");
+                if (isFlag) {
+                    parsed.values.computeIfAbsent(name, k -> new ArrayList<>()).add("true");
+                } else {
+                    if (i + 1 >= argv.length) {
+                        throw new UsageException("--" + name + " needs a value");
+                    }
+                    parsed.values.computeIfAbsent(name, k -> new ArrayList<>()).add(argv[++i]);
+                }
+            }
+            return parsed;
+        }
+
+        List<String> all(String name) {
+            return values.getOrDefault(name, List.of());
+        }
+
+        String required(String name) throws UsageException {
+            List<String> list = all(name);
+            if (list.isEmpty()) {
+                throw new UsageException("missing --" + name);
+            }
+            return list.get(list.size() - 1);
+        }
+
+        String optional(String name, String fallback) {
+            List<String> list = all(name);
+            return list.isEmpty() ? fallback : list.get(list.size() - 1);
+        }
+
+        boolean flag(String name) {
+            return values.containsKey(name);
+        }
     }
 }
