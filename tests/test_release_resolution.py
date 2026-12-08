@@ -45,7 +45,7 @@ NO_BUNDLE = ["patches.json", "notes.txt"]
 
 # Newest first, shaped like anddea/revanced-patches on 2026-12-08.
 ANDDEA = [
-    rel("v5.0.0-dev.2", RESEAM_ONLY),  # GitHub flags these non-prerelease
+    rel("v5.0.0-dev.2", RESEAM_ONLY),  # GitHub flags these non-prerelease; the tag says dev
     rel("v5.0.0-dev.1", RESEAM_ONLY),
     rel("v4.4.0-dev.9", ["patches-4.4.0-dev.9.mpp"], pre=True),
     rel("v4.3.0", ["patches-4.3.0.mpp", "patches-4.3.0.mpp.asc"]),
@@ -88,9 +88,9 @@ class TestAnddeaChannels(unittest.TestCase):
         with mock.patch("src.assets.requests.get", side_effect=fake_get(releases)):
             return self.am.fetch_source_release_info("Anddea")
 
-    def test_stable_takes_the_newest_release_including_a_reseam_one(self):
+    def test_stable_skips_a_dev_tag_that_github_flags_stable(self):
         info = self._resolve(ANDDEA, prerelease=False)
-        self.assertEqual((info.patches_version, info.patches_ext, info.engine), ("v5.0.0-dev.2", "reseam", "reseam"))
+        self.assertEqual((info.patches_version, info.patches_ext, info.engine), ("v4.3.0", "mpp", ""))
 
     def test_dev_takes_newest_release_with_a_supported_bundle(self):
         info = self._resolve(ANDDEA, prerelease=True)
@@ -140,7 +140,7 @@ class TestSourceListTags(unittest.TestCase):
             return self.sm.fetch_source_tags(self.src)
 
     def test_tags_include_reseam_releases(self):
-        self.assertEqual(self._tags(ANDDEA), ("v5.0.0-dev.2", "v5.0.0-dev.2"))
+        self.assertEqual(self._tags(ANDDEA), ("v4.3.0", "v5.0.0-dev.2"))
 
     def test_tags_follow_newest_release_with_a_bundle(self):
         releases = [rel("v6.0.0", ["patches-6.0.0.mpp"])] + ANDDEA

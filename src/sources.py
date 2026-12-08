@@ -67,6 +67,20 @@ def pick_newest_release(data: Any, require_bundle: bool = False, engine: str = "
     return None
 
 
+_PRERELEASE_TAG_RE = re.compile(r"^v?\d+(\.\d+)*-[0-9A-Za-z]")
+
+
+def is_prerelease(release: Any) -> bool:
+    """True for a prerelease: GitHub's flag, or a semver suffix on the tag.
+
+    Some sources publish ``v5.0.0-dev.2`` without ticking GitHub's pre-release box,
+    so the flag alone would let a dev build pass as stable.
+    """
+    if not isinstance(release, dict):
+        return False
+    return bool(release.get("prerelease")) or bool(_PRERELEASE_TAG_RE.match(str(release.get("tag_name") or "")))
+
+
 def pick_stable_release(data: Any, engine: str = "") -> Optional[Dict[str, Any]]:
     """Newest non-prerelease, non-draft release that ships a runnable bundle."""
     if not isinstance(data, list):
@@ -74,7 +88,7 @@ def pick_stable_release(data: Any, engine: str = "") -> Optional[Dict[str, Any]]
     for rel in data:
         if (
             isinstance(rel, dict)
-            and not rel.get("prerelease")
+            and not is_prerelease(rel)
             and rel.get("draft") is not True
             and has_patch_bundle(rel, engine)
         ):
@@ -433,7 +447,7 @@ class SourcesManager:
 
             if r.status_code == 200:
                 data = r.json()
-                if has_patch_bundle(data, engine):
+                if has_patch_bundle(data, engine) and not is_prerelease(data):
                     return data.get("tag_name", ""), r.status_code
                 list_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
                 r_list = requests.get(list_url, headers=self._get_headers(), timeout=8)

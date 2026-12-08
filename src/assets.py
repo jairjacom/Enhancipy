@@ -19,7 +19,7 @@ import requests
 
 from src.config import config
 from src.environment import env
-from src.sources import SourceInfo, has_patch_bundle, pick_newest_release, sources_mgr
+from src.sources import SourceInfo, has_patch_bundle, is_prerelease, pick_newest_release, sources_mgr
 from src import reseam
 from src.utils import (
     DownloadResult,
@@ -385,6 +385,8 @@ class AssetsManager:
         if isinstance(data, dict):
             if require_bundle and not has_patch_bundle(data, engine):
                 return None
+            if not want_prerelease and is_prerelease(data):
+                return None
             return data
         if not isinstance(data, list) or not data:
             return None
@@ -399,7 +401,7 @@ class AssetsManager:
             return pick_newest_release(data)
         # Stable: first non-prerelease, else first entry.
         for rel in data:
-            if isinstance(rel, dict) and not rel.get("prerelease") and rel.get("draft") is not True:
+            if isinstance(rel, dict) and not is_prerelease(rel) and rel.get("draft") is not True:
                 return rel
         return data[0] if isinstance(data[0], dict) else None
 
@@ -503,7 +505,7 @@ class AssetsManager:
         for rel in payload:
             if not isinstance(rel, dict) or rel.get("draft") is True:
                 continue
-            if bool(rel.get("prerelease")) != want_prerelease:
+            if is_prerelease(rel) != want_prerelease:
                 continue
             asset = next(
                 (
@@ -518,7 +520,7 @@ class AssetsManager:
                 PatchRelease(
                     tag=rel.get("tag_name", "") or "",
                     published=(rel.get("published_at") or "")[:10],
-                    prerelease=bool(rel.get("prerelease")),
+                    prerelease=is_prerelease(rel),
                     asset_name=asset["name"],
                     url=asset.get("browser_download_url", "") or "",
                     size=int(asset.get("size") or 0),
@@ -776,7 +778,7 @@ class AssetsManager:
                                 r_list.json(), False, require_bundle=True, engine=src_info.engine
                             )
                     if release_obj:
-                        chosen_prerelease = bool(release_obj.get("prerelease"))
+                        chosen_prerelease = is_prerelease(release_obj)
                         patches_ver = release_obj.get("tag_name", "") or ""
                         changelog = release_obj.get("body", "") or ""
                         engine = reseam.detect_engine(src_info.engine, release_obj)

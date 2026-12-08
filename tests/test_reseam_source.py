@@ -128,7 +128,7 @@ class ReseamBase(unittest.TestCase):
 
 class TestRecognition(ReseamBase):
     def test_reseam_release_resolves_to_its_bundle_with_no_cli(self):
-        info = self.resolve(served_index=index())
+        info = self.resolve(served_index=index(), prerelease=True)
         self.assertEqual(info.engine, "reseam")
         self.assertEqual(info.patches_version, "v5.0.0-dev.2")
         self.assertEqual(info.patches_ext, "reseam")
@@ -138,20 +138,20 @@ class TestRecognition(ReseamBase):
     def test_index_key_is_pinned_on_first_use(self):
         src = SourceInfo(source="Anddea", repository=REPO)  # no shipped key
         self.use_source(src)
-        self.resolve(served_index=index())
+        self.resolve(served_index=index(), prerelease=True)
         self.assertEqual(self.am.trust.pinned("Anddea"), ANDDEA_KEY)
 
     def test_same_key_passes_later_and_a_different_key_is_refused_by_name(self):
         self.use_source(SourceInfo(source="Anddea", repository=REPO))
-        self.resolve(served_index=index())
-        self.assertIsNotNone(self.resolve(served_index=index()))
+        self.resolve(served_index=index(), prerelease=True)
+        self.assertIsNotNone(self.resolve(served_index=index(), prerelease=True))
         with self.assertRaises(ReseamRefusal) as ctx:
-            self.resolve(served_index=index(OTHER_KEY))
+            self.resolve(served_index=index(OTHER_KEY), prerelease=True)
         self.assertIn("'Anddea'", str(ctx.exception))
 
     def test_shipped_key_verifies_the_very_first_fetch(self):
         with self.assertRaises(ReseamRefusal):
-            self.resolve(served_index=index(OTHER_KEY))
+            self.resolve(served_index=index(OTHER_KEY), prerelease=True)
         self.assertEqual(self.am.trust.pinned("Anddea"), "")
 
     def test_explicit_engine_beats_auto_detection(self):
@@ -176,7 +176,7 @@ class TestRecognition(ReseamBase):
         with mock.patch("src.sources.requests.get", side_effect=fake_get(RELEASES)):
             auto = sm.fetch_source_tags(SourceInfo(source="Anddea", repository=REPO))
             pinned = sm.fetch_source_tags(SourceInfo(source="Anddea", repository=REPO, engine="morphe"))
-        self.assertEqual(auto, ("v5.0.0-dev.2", "v5.0.0-dev.2"))
+        self.assertEqual(auto, ("v4.3.0", "v5.0.0-dev.2"))
         self.assertEqual(pinned, ("v4.3.0", "v4.3.0"))
 
     def test_index_only_source_resolves_its_channel(self):

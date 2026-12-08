@@ -1,7 +1,7 @@
 """Pre-release mode must follow the newest release of any channel."""
 from src.assets import AssetsManager
 from src.config import config
-from src.sources import pick_newest_release, sources_mgr
+from src.sources import is_prerelease, pick_newest_release, pick_stable_release, sources_mgr
 
 
 def rel(tag, pre=False, draft=False, assets=("x.mpp",)):
@@ -33,6 +33,22 @@ def test_empty_or_bad_payload():
 def test_stable_mode_still_skips_prereleases():
     data = [rel("v2-dev.3", pre=True), rel("v1.0")]
     assert AssetsManager._select_github_release(data, False)["tag_name"] == "v1.0"
+
+
+def test_dev_tag_without_prerelease_flag_is_not_stable():
+    data = [rel("v5.0.0-dev.2", assets=("b.reseam",)), rel("v4.3.0")]
+    assert pick_stable_release(data)["tag_name"] == "v4.3.0"
+    assert AssetsManager._select_github_release(data, False)["tag_name"] == "v4.3.0"
+    # /releases/latest answering with such a release is not accepted as stable
+    assert AssetsManager._select_github_release(data[0], False) is None
+    assert AssetsManager._select_github_release(data[0], True) is data[0]
+
+
+def test_is_prerelease_tag_forms():
+    assert is_prerelease(rel("v5.0.0-dev.2"))
+    assert is_prerelease(rel("1.2-beta"))
+    assert not is_prerelease(rel("v4.3.0"))
+    assert not is_prerelease(rel("release-2026"))
 
 
 def test_json_branch_follows_chosen_release_not_toggle():
