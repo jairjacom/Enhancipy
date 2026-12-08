@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Dict
 from unittest import mock
 
-from src import reseam_runtime
-from src.reseam_runtime import LauncherExit, ReseamRuntime, parse_java_major
+from src import reseam, reseam_runtime
+from src.reseam_runtime import LauncherExit, ReseamRuntime, parse_java_version
 
 BASH = shutil.which("bash")
 
@@ -172,6 +172,22 @@ class TestFirstAndSecondRun(RuntimeCase):
         self.assertEqual(len(self.fetched), 3)
 
 
+class TestCacheHygiene(RuntimeCase):
+    def test_install_clears_killed_run_leftovers_and_old_engine_versions(self):
+        root = self.td / "ws" / "reseam_runtime"
+        (root / ".tmp-1.0.0-dead").mkdir(parents=True)
+        (root / "0.9.0").mkdir()
+        self.assertTrue(self.rt.health().ok)
+        self.assertEqual(sorted(p.name for p in root.iterdir()), [".lock", "1.0.0"])
+
+    def test_disk_error_is_reported_not_raised(self):
+        with mock.patch.object(reseam_runtime.shutil, "move", side_effect=OSError(28, "No space left on device")):
+            report = self.rt.health()
+        self.assertFalse(report.ok)
+        self.assertIn("No space left", report.checks[-1].detail)
+        self.assertEqual(self.leftovers(), [])
+
+
 class TestBadArtifacts(RuntimeCase):
     def test_wrong_hash_fails_clearly_and_leaves_no_half_installed_cache(self):
         self.files["https://central.example/org/kotlin/stdlib/2.0.0/stdlib-2.0.0.jar"] = b"tampered"
@@ -225,11 +241,17 @@ class TestJavaTools(RuntimeCase):
         failed = self.rt.health().checks[-1]
         self.assertIn("javac 8 is too old", failed.detail)
 
+    def test_unreadable_version_is_filed_under_the_tool(self):
+        self.install_tool("javac", "#!{bash}\necho garbage\n")
+        failed = self.rt.health().checks[-1]
+        self.assertEqual(failed.name, "javac")
+        self.assertIn("Could not read the version of javac", failed.detail)
+
     def test_version_parsing(self):
-        self.assertEqual(parse_java_major('openjdk version "25.0.5" 2026-10-20'), 25)
-        self.assertEqual(parse_java_major('java version "1.8.0_302"'), 8)
-        self.assertEqual(parse_java_major("javac 17.0.21.1"), 17)
-        self.assertIsNone(parse_java_major("nothing"))
+        self.assertEqual(parse_java_version('openjdk version "25.0.5" 2026-10-20'), (25, "25.0.5"))
+        self.assertEqual(parse_java_version('java version "1.8.0_302"'), (8, "1.8.0_302"))
+        self.assertEqual(parse_java_version("javac 17.0.21.1"), (17, "17.0.21.1"))
+        self.assertIsNone(parse_java_version("nothing"))
 
 
 class TestLauncherContract(RuntimeCase):
@@ -261,7 +283,7 @@ class TestLauncherContract(RuntimeCase):
 
 class TestRepoPinAndLauncher(unittest.TestCase):
     def test_shipped_pin_urls_point_at_the_registries_and_carry_hashes(self):
-        pin = reseam_runtime.load_pin()
+        pin = reseam.load_pin()
         urls = {k: reseam_runtime.artifact_url(a) for k, a in pin["artifacts"].items()}
         self.assertTrue(urls["sdk"].endswith("/app/reseam/reseam-sdk-android/1.4.1/reseam-sdk-android-1.4.1.aar"))
         self.assertTrue(urls["kotlin_stdlib"].startswith("https://repo1.maven.org/maven2/org/jetbrains/kotlin/"))
@@ -277,6 +299,14 @@ class TestRepoPinAndLauncher(unittest.TestCase):
         self.assertEqual(binaries, [])
         for src in reseam_runtime.LAUNCHER_SRC.rglob("*.java"):
             self.assertIn("GNU Affero General Public License", src.read_text())
+
+    def test_launcher_exit_codes_match_the_python_enum(self):
+        import re
+
+        main = (reseam_runtime.LAUNCHER_SRC / "app/enhancipy/launcher/Main.java").read_text()
+        java = {k: int(v) for k, v in re.findall(r"static final int (\w+)\s*=\s*(\d+);", main)}
+        py = {("OK" if c.name == "SUCCESS" else c.name): int(c) for c in LauncherExit}
+        self.assertEqual(java, py)
 
 
 if __name__ == "__main__":

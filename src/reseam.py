@@ -196,9 +196,14 @@ def read_manifest(path: Path) -> ReseamManifest:
 # ------------------------------------------------------------------- engine
 
 
+def load_pin(path: Path = PIN_FILE) -> dict:
+    """The whole engine pin file (engine version, Java floor, pinned artifacts)."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def load_engine_pin(path: Path = PIN_FILE) -> str:
     """The one tested engine version EnhanciPy uses for its Reseam major line."""
-    return str(json.loads(path.read_text(encoding="utf-8"))["engine"])
+    return str(load_pin(path)["engine"])
 
 
 def _triple(v: str) -> Optional[Tuple[int, int, int]]:

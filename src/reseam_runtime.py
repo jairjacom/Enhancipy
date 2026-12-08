@@ -10,6 +10,8 @@ device's own ``javac``. Everything is cached per engine version.
 from __future__ import annotations
 
 import enum
+import contextlib
+import fcntl
 import functools
 import hashlib
 import json
@@ -64,7 +66,13 @@ _EXIT_TEXT = {
 
 
 class ReseamRuntimeError(Exception):
-    """Setup or health problem; the message names the tool or file and is shown to the user."""
+    """Setup or health problem; the message names the tool or file and is shown to the user.
+
+    ``tool`` is set when a Java tool is the culprit ("java", "javac")."""
+
+    def __init__(self, message: str, tool: str = ""):
+        super().__init__(message)
+        self.tool = tool
 
 
 @dataclass
@@ -86,10 +94,6 @@ class HealthReport:
         return "\n".join(f"{'✓' if c.ok else '✗'} {c.name}: {c.detail}" for c in self.checks)
 
 
-def load_pin(path: Path = reseam.PIN_FILE) -> Dict:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def artifact_url(artifact: Dict) -> str:
     group, name, version = artifact["coordinates"].split(":")
     return (
@@ -98,13 +102,13 @@ def artifact_url(artifact: Dict) -> str:
     )
 
 
-def parse_java_major(text: str) -> Optional[int]:
-    """Major version from `java -version` / `javac -version` output ("1.8.0" counts as 8)."""
-    m = re.search(r'(?:version\s+"|javac\s+)(\d+)(?:\.(\d+))?', text)
+def parse_java_version(text: str) -> Optional[Tuple[int, str]]:
+    """(major, version) from `java -version` / `javac -version` output ("1.8.0_302" counts as 8)."""
+    m = re.search(r'(?:version\s+"|javac\s+)((\d+)(?:\.(\d+))?[^"\s]*)', text)
     if not m:
         return None
-    major = int(m.group(1))
-    return int(m.group(2) or 0) if major == 1 else major
+    major = int(m.group(2))
+    return (int(m.group(3) or 0) if major == 1 else major), m.group(1)
 
 
 def _sha256(path: Path) -> str:
@@ -145,7 +149,7 @@ class ReseamRuntime:
     ):
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
         self.root = self.workspace_dir / "reseam_runtime"
-        self.pin = pin or load_pin()
+        self.pin = pin or reseam.load_pin()
         self._fetch = fetch or _default_fetch
         self.machine = machine or platform.machine()
         self.abi = _ABIS.get(self.machine)
@@ -159,20 +163,22 @@ class ReseamRuntime:
     def _tool_major(self, exe: str, package_hint: str) -> Tuple[str, int, str]:
         path = shutil.which(exe)
         if not path:
-            raise ReseamRuntimeError(f"{exe} was not found. Install it with: {package_hint}")
+            raise ReseamRuntimeError(f"{exe} was not found. Install it with: {package_hint}", tool=exe)
         code, out, err = _run([path, "-version"], 20)
         text = (out + "\n" + err).strip()
-        major = parse_java_major(text)
-        if major is None:
-            raise ReseamRuntimeError(f"Could not read the version of {exe} ({text.splitlines()[0] if text else 'no output'}).")
+        parsed = parse_java_version(text)
+        if parsed is None:
+            first = text.splitlines()[0] if text else "no output"
+            raise ReseamRuntimeError(f"Could not read the version of {exe} ({first}).", tool=exe)
+        major, version = parsed
         need = int(self.pin["min_java"])
         if major < need:
             raise ReseamRuntimeError(
                 f"{exe} {major} is too old: the Reseam engine needs Java {need} or newer. "
-                f"Install it with: {INSTALL_HINT}"
+                f"Install it with: {INSTALL_HINT}",
+                tool=exe,
             )
-        found = re.search(r'(?:version\s+"|javac\s+)([^"\s]+)', text)
-        return path, major, found.group(1) if found else str(major)
+        return path, major, version
 
     def tools(self) -> Tuple[Tuple[str, str], Tuple[str, str]]:
         """((java path, version line), (javac path, version line)), or ReseamRuntimeError naming the missing/old tool."""
@@ -198,6 +204,17 @@ class ReseamRuntime:
             (d / f).exists() for f in ("sdk-classes.jar", "patch-sdk.jar", "kotlin-stdlib.jar", f"lib/{LIB_NAMES[0]}", f"lib/{LIB_NAMES[1]}")
         )
 
+    @contextlib.contextmanager
+    def _lock(self):
+        """One installer at a time across EnhanciPy processes."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        with open(self.root / ".lock", "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
     def ensure_artifacts(self, progress: Optional[Callable[[str], None]] = None) -> Tuple[Path, bool]:
         """(engine dir, downloaded_now). A failure leaves no half-installed cache behind."""
         d = self.engine_dir
@@ -205,34 +222,40 @@ class ReseamRuntime:
             return d, False
         if self.abi is None:
             raise ReseamRuntimeError(f"This device's CPU ({self.machine}) has no Reseam engine library.")
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{self.pin['engine']}-", dir=self.root))
-        try:
-            downloaded: Dict[str, Path] = {}
-            for key, art in self.pin["artifacts"].items():
-                url = artifact_url(art)
-                dest = tmp / "dl" / Path(url).name
-                if progress:
-                    progress(f"Downloading {dest.name}...")
-                if not self._fetch(url, dest, progress) or not dest.exists():
-                    raise ReseamRuntimeError(
-                        f"Could not download {dest.name}. Check your network and try again."
-                    )
-                got = _sha256(dest)
-                if got != art["sha256"]:
-                    raise ReseamRuntimeError(
-                        f"{dest.name} does not match its pinned checksum "
-                        f"(expected {art['sha256'][:12]}…, got {got[:12]}…). Nothing was installed."
-                    )
-                downloaded[key] = dest
-            self._unpack(tmp, downloaded)
-            (tmp / ".verified").write_text(json.dumps(self._expected_marker()), encoding="utf-8")
-            if d.exists():
-                shutil.rmtree(d)
-            os.rename(tmp, d)
-        except BaseException:
-            shutil.rmtree(tmp, ignore_errors=True)
-            raise
+        with self._lock():
+            if self._artifacts_ready(d):  # another process finished while we waited
+                return d, False
+            # Leftovers of a killed run and of older engine versions.
+            for old in self.root.iterdir():
+                if old != d and old.name != ".lock":
+                    shutil.rmtree(old, ignore_errors=True)
+            tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{self.pin['engine']}-", dir=self.root))
+            try:
+                downloaded: Dict[str, Path] = {}
+                for key, art in self.pin["artifacts"].items():
+                    url = artifact_url(art)
+                    dest = tmp / "dl" / Path(url).name
+                    if progress:
+                        progress(f"Downloading {dest.name}...")
+                    if not self._fetch(url, dest, progress) or not dest.exists():
+                        raise ReseamRuntimeError(
+                            f"Could not download {dest.name}. Check your network and try again."
+                        )
+                    got = _sha256(dest)
+                    if got != art["sha256"]:
+                        raise ReseamRuntimeError(
+                            f"{dest.name} does not match its pinned checksum "
+                            f"(expected {art['sha256'][:12]}…, got {got[:12]}…). Nothing was installed."
+                        )
+                    downloaded[key] = dest
+                self._unpack(tmp, downloaded)
+                (tmp / ".verified").write_text(json.dumps(self._expected_marker()), encoding="utf-8")
+                if d.exists():
+                    shutil.rmtree(d)
+                os.rename(tmp, d)
+            except BaseException:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
         return d, True
 
     def _unpack(self, tmp: Path, downloaded: Dict[str, Path]) -> None:
@@ -269,29 +292,34 @@ class ReseamRuntime:
         out = d / f"launcher-{self._launcher_id()}"
         if (out / ".compiled").exists():
             return out, False
-        if progress:
-            progress("Compiling the launcher...")
-        tmp = Path(tempfile.mkdtemp(prefix=".tmp-launcher-", dir=d))
-        try:
-            classes = tmp / "classes"
-            classes.mkdir()
-            cmd = [
-                javac, "--release", str(self.pin["min_java"]), "-d", str(classes),
-                "-cp", os.pathsep.join(map(str, self.classpath(d))),
-                *map(str, sorted(LAUNCHER_SRC.rglob("*.java"))),
-            ]
-            code, out_text, err_text = _run(cmd, 180)
-            if code != 0:
-                tail = "\n".join((out_text + err_text).strip().splitlines()[-8:])
-                raise ReseamRuntimeError(f"Compiling the launcher with javac failed:\n{tail}")
-            (tmp / ".compiled").write_text("ok", encoding="utf-8")
-            os.rename(tmp, out)
-        except BaseException:
-            shutil.rmtree(tmp, ignore_errors=True)
-            raise
-        for old in d.glob("launcher-*"):
-            if old != out:
+        with self._lock():
+            if (out / ".compiled").exists():  # another process compiled it while we waited
+                return out, False
+            for old in d.glob(".tmp-launcher-*"):
                 shutil.rmtree(old, ignore_errors=True)
+            if progress:
+                progress("Compiling the launcher...")
+            tmp = Path(tempfile.mkdtemp(prefix=".tmp-launcher-", dir=d))
+            try:
+                classes = tmp / "classes"
+                classes.mkdir()
+                cmd = [
+                    javac, "--release", str(self.pin["min_java"]), "-d", str(classes),
+                    "-cp", os.pathsep.join(map(str, self.classpath(d))),
+                    *map(str, sorted(LAUNCHER_SRC.rglob("*.java"))),
+                ]
+                code, out_text, err_text = _run(cmd, 180)
+                if code != 0:
+                    tail = "\n".join((out_text + err_text).strip().splitlines()[-8:])
+                    raise ReseamRuntimeError(f"Compiling the launcher with javac failed:\n{tail}", tool="javac")
+                (tmp / ".compiled").write_text("ok", encoding="utf-8")
+                os.rename(tmp, out)
+            except BaseException:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
+            for old in d.glob("launcher-*"):
+                if old != out:
+                    shutil.rmtree(old, ignore_errors=True)
         return out, True
 
     def launcher_command(self, java: str, d: Path, launcher: Path, *args: str) -> List[str]:
@@ -326,13 +354,11 @@ class ReseamRuntime:
             if progress:
                 progress("Running the engine self-test...")
             report.checks.append(self._self_test(java, d, launcher))
-        except ReseamRuntimeError as e:
-            # A missing tool is reported under its own name, not under "Java".
-            name = step
-            m = re.match(r"(javac|java) ", str(e))
-            if step == "Java" and m:
-                name = m.group(1)
-            report.checks.append(Check(name, False, str(e)))
+        except (ReseamRuntimeError, OSError) as e:
+            # A culprit Java tool is reported under its own name, not under the step.
+            name = getattr(e, "tool", "") or step
+            detail = str(e) if isinstance(e, ReseamRuntimeError) else f"File error: {e}"
+            report.checks.append(Check(name, False, detail))
         return report
 
     def _self_test(self, java: str, d: Path, launcher: Path) -> Check:
