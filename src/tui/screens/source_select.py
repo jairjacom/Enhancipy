@@ -231,11 +231,11 @@ class SourceSelectScreen(BaseScreen):
     def action_custom_sources(self) -> None:
         self.app.push_screen("custom_sources_screen")
 
-    # --- Import Patch File (.mpp) as a persistent local source ---
+    # --- Import Patch File (.mpp / .reseam) as a persistent local source ---
 
     def action_import_patch_file(self) -> None:
         self.app.push_screen(
-            FilePickerScreen(allowed_exts={".mpp"}), self._on_patch_file_picked
+            FilePickerScreen(allowed_exts={".mpp", ".reseam"}), self._on_patch_file_picked
         )
 
     # --- Older Versions: download a past release, then reuse the import flow ---

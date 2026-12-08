@@ -15,6 +15,7 @@ import requests
 
 from src.config import DEFAULT_CONFIG, config
 from src.environment import env
+from src.reseam import BUNDLE_EXT, ENGINE_RESEAM
 
 
 USER_AGENT_GITHUB = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/142.0.0.0"
@@ -23,20 +24,29 @@ USER_AGENT_GITHUB = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTM
 LOCAL_SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
 
 
-def has_patch_bundle(release: Any) -> bool:
-    """True when a GitHub release ships a patches file an engine can run."""
+def has_patch_bundle(release: Any, engine: str = "") -> bool:
+    """True when a GitHub release ships a patches file the source's engine can run.
+
+    ``engine`` is the source's explicit engine override: "reseam" wants only a
+    Reseam bundle, any other value only the jar-based bundles, "" (auto) either.
+    """
     if not isinstance(release, dict):
         return False
+    reseam_ok = engine in ("", ENGINE_RESEAM)
+    jar_ok = engine != ENGINE_RESEAM
     for asset in release.get("assets") or []:
         name = str(asset.get("name", ""))
         if name.endswith(".asc") or name.endswith("-sources.jar"):
             continue
-        if name.endswith((".mpp", ".rvp", ".jar", ".reseam")):
+        if name.endswith(BUNDLE_EXT):
+            if reseam_ok:
+                return True
+        elif name.endswith((".mpp", ".rvp", ".jar")) and jar_ok:
             return True
     return False
 
 
-def pick_newest_release(data: Any, require_bundle: bool = False) -> Optional[Dict[str, Any]]:
+def pick_newest_release(data: Any, require_bundle: bool = False, engine: str = "") -> Optional[Dict[str, Any]]:
     """Newest published release of ANY channel from a ``/releases`` list.
 
     GitHub returns the list newest first, so the first usable entry wins: a
@@ -51,13 +61,13 @@ def pick_newest_release(data: Any, require_bundle: bool = False) -> Optional[Dic
             continue
         if rel.get("assets") == []:
             continue
-        if require_bundle and not has_patch_bundle(rel):
+        if require_bundle and not has_patch_bundle(rel, engine):
             continue
         return rel
     return None
 
 
-def pick_stable_release(data: Any) -> Optional[Dict[str, Any]]:
+def pick_stable_release(data: Any, engine: str = "") -> Optional[Dict[str, Any]]:
     """Newest non-prerelease, non-draft release that ships a runnable bundle."""
     if not isinstance(data, list):
         return None
@@ -66,7 +76,7 @@ def pick_stable_release(data: Any) -> Optional[Dict[str, Any]]:
             isinstance(rel, dict)
             and not rel.get("prerelease")
             and rel.get("draft") is not True
-            and has_patch_bundle(rel)
+            and has_patch_bundle(rel, engine)
         ):
             return rel
     return None
@@ -405,7 +415,7 @@ class SourcesManager:
             headers["Authorization"] = f"Bearer {tok}"
         return headers
 
-    def fetch_latest_github_tag(self, repo: str) -> Tuple[str, int]:
+    def fetch_latest_github_tag(self, repo: str, engine: str = "") -> Tuple[str, int]:
         """Fetch the stable release tag: the newest non-prerelease with a runnable bundle.
 
         ``/releases/latest`` is tried first; when that release has no patches file
@@ -423,7 +433,7 @@ class SourcesManager:
 
             if r.status_code == 200:
                 data = r.json()
-                if has_patch_bundle(data):
+                if has_patch_bundle(data, engine):
                     return data.get("tag_name", ""), r.status_code
                 list_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
                 r_list = requests.get(list_url, headers=self._get_headers(), timeout=8)
@@ -434,14 +444,14 @@ class SourcesManager:
                     int(r_list.headers.get("x-ratelimit-reset", 0)),
                 )
                 if r_list.status_code == 200:
-                    rel = pick_stable_release(r_list.json())
+                    rel = pick_stable_release(r_list.json(), engine)
                     return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
                 return "", r_list.status_code
             return "", r.status_code
         except Exception:
             return "", 0
 
-    def fetch_prerelease_github_tag(self, repo: str) -> Tuple[str, int]:
+    def fetch_prerelease_github_tag(self, repo: str, engine: str = "") -> Tuple[str, int]:
         """Fetch the tag pre-release mode uses: the newest release of any channel.
 
         A stable release published after the last dev build is newer, so it
@@ -457,7 +467,7 @@ class SourcesManager:
             config.log_github_api_call(url, limit, rem, reset)
 
             if r.status_code == 200:
-                rel = pick_newest_release(r.json(), require_bundle=True)
+                rel = pick_newest_release(r.json(), require_bundle=True, engine=engine)
                 return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
             return "", r.status_code
         except Exception:
@@ -576,10 +586,10 @@ class SourcesManager:
             latest = self.fetch_revanced_custom_api_version(False)
             prerelease = self.fetch_revanced_custom_api_version(True)
             if not latest and not prerelease:
-                latest, _ = self.fetch_latest_github_tag(source_info.repository)
-                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository)
+                latest, _ = self.fetch_latest_github_tag(source_info.repository, source_info.engine)
+                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository, source_info.engine)
         else:
-            tag, status_code = self.fetch_latest_github_tag(source_info.repository)
+            tag, status_code = self.fetch_latest_github_tag(source_info.repository, source_info.engine)
             if status_code == 404:
                 # Try GitLab
                 gl_id = source_info.gitlab_id or source_info.repository.replace("/", "%2F")
@@ -588,7 +598,7 @@ class SourcesManager:
                 prerelease = tag
             else:
                 latest = tag
-                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository)
+                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository, source_info.engine)
 
         return latest, prerelease
 

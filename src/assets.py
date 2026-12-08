@@ -368,7 +368,7 @@ class AssetsManager:
 
     @staticmethod
     def _select_github_release(
-        data: Any, want_prerelease: bool, require_bundle: bool = False
+        data: Any, want_prerelease: bool, require_bundle: bool = False, engine: str = ""
     ) -> Optional[Dict[str, Any]]:
         """Pick the correct release object from a GitHub API payload.
 
@@ -377,13 +377,13 @@ class AssetsManager:
         * Pre-release mode: the newest release of ANY channel (see
           ``pick_newest_release``), since a stable cut after the last dev
           build is newer than it.
-        * ``require_bundle``: only releases that ship a patches file count, so a
-          release in a format we cannot run (Reseam-only) never shadows an older
-          usable one. A dict without a bundle yields None (caller falls back to
-          the list).
+        * ``require_bundle``: only releases that ship a patches file the source's
+          engine (``engine``, "" = auto) can run count, so a release in a format
+          we cannot run never shadows an older usable one. A dict without a
+          bundle yields None (caller falls back to the list).
         """
         if isinstance(data, dict):
-            if require_bundle and not has_patch_bundle(data):
+            if require_bundle and not has_patch_bundle(data, engine):
                 return None
             return data
         if not isinstance(data, list) or not data:
@@ -391,7 +391,7 @@ class AssetsManager:
         if require_bundle:
             data = [
                 r for r in data
-                if isinstance(r, dict) and r.get("draft") is not True and has_patch_bundle(r)
+                if isinstance(r, dict) and r.get("draft") is not True and has_patch_bundle(r, engine)
             ]
             if not data:
                 return None
@@ -760,7 +760,9 @@ class AssetsManager:
                 r = requests.get(patches_api_url, headers=headers, timeout=8)
                 if r.status_code == 200:
                     data = r.json()
-                    release_obj = self._select_github_release(data, use_prerelease, require_bundle=True)
+                    release_obj = self._select_github_release(
+                        data, use_prerelease, require_bundle=True, engine=src_info.engine
+                    )
                     if release_obj is None and not use_prerelease:
                         # /releases/latest has no bundle we can run (e.g. a source
                         # that moved to a newer format): walk the release list.
@@ -771,7 +773,7 @@ class AssetsManager:
                         )
                         if r_list.status_code == 200:
                             release_obj = self._select_github_release(
-                                r_list.json(), False, require_bundle=True
+                                r_list.json(), False, require_bundle=True, engine=src_info.engine
                             )
                     if release_obj:
                         chosen_prerelease = bool(release_obj.get("prerelease"))
@@ -923,7 +925,7 @@ class AssetsManager:
                     index = reseam.parse_index(r.json())
                     if index:
                         return index
-            except Exception:
+            except (requests.RequestException, ValueError):
                 continue
         return None
 

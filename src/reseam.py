@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ENGINE_RESEAM = "reseam"
 BUNDLE_EXT = ".reseam"
 BUNDLE_MIMETYPE = b"application/vnd.reseam.bundle"
-PIN_FILE = Path(__file__).resolve().parent.parent / "reseam" / "engine-pin.json"
+PIN_FILE = Path(__file__).resolve().parent / "reseam_engine_pin.json"  # under src/: the self-updater ships it
 
 _KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MANIFEST_BYTES = 32 * 1024 * 1024

@@ -284,9 +284,11 @@ class AppSelectScreen(BaseScreen):
             return
         self.app.push_screen(
             MessageDialog(
-                "Reseam Source Verified",
-                f"{rel.source_name} {manifest.version} is downloaded and verified "
-                f"(signer {short_key(manifest.public_key)}, engine {manifest.engine}).\n\n"
+                "Reseam Source Ready",
+                f"{rel.source_name} {manifest.version} is downloaded; its signer key "
+                f"({short_key(manifest.public_key)}) matches the trusted one and its engine "
+                f"({manifest.engine}) is supported.\n\n"
+                "The engine checks the bundle's signature when it patches. "
                 "Patching Reseam bundles is not available in this build yet.",
             )
         )

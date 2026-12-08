@@ -166,6 +166,19 @@ class TestRecognition(ReseamBase):
         self.use_source(SourceInfo(source="Anddea", repository=REPO, engine="morphe"))
         self.assertIsNone(self.resolve(releases=[rel("v5", V5)]))
 
+    def test_explicit_engine_falls_back_to_the_newest_release_it_can_run(self):
+        self.use_source(SourceInfo(source="Anddea", repository=REPO, engine="morphe"))
+        info = self.resolve(releases=RELEASES)  # v5 is Reseam-only, v4.3.0 has an .mpp
+        self.assertEqual((info.patches_version, info.patches_ext), ("v4.3.0", "mpp"))
+
+    def test_source_list_tag_follows_the_engine_override(self):
+        sm = SourcesManager(workspace_dir=self.td)
+        with mock.patch("src.sources.requests.get", side_effect=fake_get(RELEASES)):
+            auto = sm.fetch_source_tags(SourceInfo(source="Anddea", repository=REPO))
+            pinned = sm.fetch_source_tags(SourceInfo(source="Anddea", repository=REPO, engine="morphe"))
+        self.assertEqual(auto, ("v5.0.0-dev.2", "v5.0.0-dev.2"))
+        self.assertEqual(pinned, ("v4.3.0", "v4.3.0"))
+
     def test_index_only_source_resolves_its_channel(self):
         url = "https://cdn.example/patches.json"
         self.use_source(SourceInfo(source="Anddea", repository=REPO, json_url=url))
