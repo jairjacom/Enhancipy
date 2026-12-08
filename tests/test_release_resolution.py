@@ -15,13 +15,14 @@ from unittest import mock
 
 from src.assets import AssetsManager
 from src.config import config
-from src.sources import SourceInfo
+from src.sources import SourceInfo, SourcesManager
 
 
 class Resp:
     def __init__(self, payload: Any, status_code: int = 200):
         self._payload = payload
         self.status_code = status_code
+        self.headers: Dict[str, str] = {}
 
     def json(self):
         return self._payload
@@ -123,3 +124,30 @@ class TestSelectGithubRelease(unittest.TestCase):
     def test_cli_release_without_a_jar_is_still_selectable(self):
         r = rel("v1", ["notes.txt"])
         self.assertIs(AssetsManager._select_github_release(r, False), r)
+
+
+class TestSourceListTags(unittest.TestCase):
+    """The version shown in the source list must be the one that will be fetched."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.sm = SourcesManager(workspace_dir=Path(self._td.name))
+        self.src = SourceInfo(source="Anddea", repository="anddea/revanced-patches")
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _tags(self, releases):
+        with mock.patch("src.sources.requests.get", side_effect=fake_get(releases)):
+            return self.sm.fetch_source_tags(self.src)
+
+    def test_tags_skip_reseam_only_releases(self):
+        self.assertEqual(self._tags(ANDDEA), ("v4.3.0", "v4.4.0-dev.9"))
+
+    def test_tags_follow_newest_release_with_a_bundle(self):
+        releases = [rel("v6.0.0", ["patches-6.0.0.mpp"])] + ANDDEA
+        self.assertEqual(self._tags(releases), ("v6.0.0", "v6.0.0"))
+
+    def test_no_usable_release_shows_no_tag(self):
+        only_reseam = [rel("v5.0.0-dev.2", RESEAM_ONLY)]
+        self.assertEqual(self._tags(only_reseam), ("", ""))
