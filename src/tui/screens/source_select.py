@@ -15,6 +15,7 @@ from textual.widgets import Button, Label, ListItem, ListView
 
 from src.assets import BundleManifest, assets_mgr
 from src.config import config
+from src.reseam import ENGINE_RESEAM
 from src.sources import SourceInfo, sanitize_local_source_name, sources_mgr
 from src.tui.screens.base import BaseScreen
 from src.tui.screens.file_picker import FilePickerScreen
@@ -281,7 +282,7 @@ class SourceSelectScreen(BaseScreen):
 
         prompt = (
             f"Bundle: {manifest.name} {manifest.version}\n"
-            f"Patcher: {manifest.patcher_version or 'unknown'}\n\n"
+            f"{'Engine' if manifest.engine else 'Patcher'}: {manifest.patcher_version or 'unknown'}\n\n"
             "Source name:"
         )
         self.app.push_screen(
@@ -330,6 +331,11 @@ class SourceSelectScreen(BaseScreen):
         self, modal: ProgressModal, path: Path, name: str, manifest: BundleManifest
     ) -> None:
         try:
+            if manifest.engine == ENGINE_RESEAM:
+                # No CLI jar to match: the bundle's engine was checked on read.
+                self.app.call_from_thread(modal.safe_dismiss)
+                self.app.call_from_thread(self._finish_import, path, name, manifest)
+                return
             pv = manifest.patcher_version
             cli, ok = assets_mgr.select_cli_for_bundle(pv)
             if not ok:
@@ -413,7 +419,9 @@ class SourceSelectScreen(BaseScreen):
         except (ValueError, OSError) as e:
             self.app.push_screen(MessageDialog("Import Failed", str(e)))
             return
-        ok, msg = sources_mgr.save_local_source(name, manifest.version, manifest.patcher_version)
+        ok, msg = sources_mgr.save_local_source(
+            name, manifest.version, manifest.patcher_version, manifest.engine, manifest.signer_key
+        )
         if not ok:
             self.app.push_screen(MessageDialog("Import Failed", msg))
             return

@@ -31,7 +31,7 @@ def has_patch_bundle(release: Any) -> bool:
         name = str(asset.get("name", ""))
         if name.endswith(".asc") or name.endswith("-sources.jar"):
             continue
-        if name.endswith((".mpp", ".rvp", ".jar")):
+        if name.endswith((".mpp", ".rvp", ".jar", ".reseam")):
             return True
     return False
 
@@ -93,6 +93,8 @@ class SourceInfo:
     bundle_version: str = ""
     patcher_version: str = ""
     prerelease_tag: str = ""
+    engine: str = ""  # explicit engine override ("reseam", ...); "" = auto-detect
+    public_key: str = ""  # shipped signer key (64 hex) for Reseam sources
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -105,6 +107,10 @@ class SourceInfo:
         }
         if self.gitlab_id:
             d["gitlab"] = self.gitlab_id
+        if self.engine:
+            d["engine"] = self.engine
+        if self.public_key:
+            d["public_key"] = self.public_key
         return d
 
 
@@ -157,6 +163,8 @@ class SourcesManager:
                             json_url=api.get("json", "") or "",
                             version=api.get("version"),
                             gitlab_id=item.get("gitlab"),
+                            engine=str(item.get("engine") or "").strip().lower(),
+                            public_key=str(item.get("public_key") or "").strip().lower(),
                         )
                     )
             except Exception:
@@ -173,6 +181,8 @@ class SourcesManager:
                             is_local=True,
                             bundle_version=item["version"],
                             patcher_version=item.get("patcher_version", ""),
+                            engine=str(item.get("engine") or "").strip().lower(),
+                            public_key=str(item.get("public_key") or "").strip().lower(),
                         )
                     )
             except Exception:
@@ -290,14 +300,20 @@ class SourcesManager:
             return []
         return json.loads(self.local_sources_file.read_text(encoding="utf-8"))
 
-    def save_local_source(self, name: str, version: str, patcher_version: str) -> Tuple[bool, str]:
+    def save_local_source(
+        self, name: str, version: str, patcher_version: str, engine: str = "", public_key: str = ""
+    ) -> Tuple[bool, str]:
         """Add or replace (case-insensitive) an imported local source."""
         err = self.validate_local_source_name(name)
         if err:
             return False, err
         try:
             entries = [e for e in self._read_local_entries() if str(e.get("source", "")).lower() != name.lower()]
-            entries.append({"source": name, "version": version, "patcher_version": patcher_version})
+            entry = {"source": name, "version": version, "patcher_version": patcher_version}
+            if engine:
+                entry["engine"] = engine
+                entry["public_key"] = public_key
+            entries.append(entry)
             self.local_sources_file.write_text(json.dumps(entries, indent=2), encoding="utf-8")
             return True, f"Local source '{name}' saved."
         except Exception as e:
@@ -347,6 +363,14 @@ class SourcesManager:
             if not isinstance(name, str) or not name or not isinstance(item.get("repository"), str):
                 continue
             if name in seeded:
+                # Already seeded before the starter gained an engine/key: fill the
+                # gap, never overwrite a value the user set.
+                for entry in user:
+                    if isinstance(entry, dict) and entry.get("source") == name:
+                        for field_name in ("engine", "public_key"):
+                            if item.get(field_name) and not entry.get(field_name):
+                                entry[field_name] = item[field_name]
+                                appended = True
                 continue
             seeded.add(name)
             if name.lower() not in taken:

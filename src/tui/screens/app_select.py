@@ -22,6 +22,7 @@ from textual.widgets import Button, Input, Label, ListItem, ListView
 from src.antisplit import antisplit_mgr
 from src.apkmirror import apkmirror_scraper
 from src.assets import AssetReleaseInfo, assets_mgr
+from src.reseam import ENGINE_RESEAM, ReseamRefusal, short_key
 from src.config import config
 from src.sources import sources_mgr
 from src.theme import palette
@@ -113,6 +114,12 @@ class AppSelectScreen(BaseScreen):
             # shown BEFORE any download starts (classic parity).
             self.app.call_from_thread(modal.safe_dismiss)
             self.app.call_from_thread(self._on_release_fetched, rel)
+        except ReseamRefusal as e:
+            try:
+                self.app.call_from_thread(modal.safe_dismiss)
+            except Exception:
+                pass
+            self.app.call_from_thread(self.app.push_screen, MessageDialog("Source Refused", str(e)))
         except Exception as e:
             try:
                 self.app.call_from_thread(modal.safe_dismiss)
@@ -168,7 +175,7 @@ class AppSelectScreen(BaseScreen):
         ) and not assets_mgr.get_cached_cli(rel.source_name, rel.cli_version, cli_path)
         if cli_path.exists() and (rel.cli_size <= 0 or cli_path.stat().st_size == rel.cli_size):
             need_cli = False
-        if need_cli:
+        if need_cli and rel.engine != ENGINE_RESEAM:
             pending.append((f"CLI-{rel.cli_version}.jar", rel.cli_size))
         need_patches = not (
             patches_path.exists()
@@ -260,10 +267,29 @@ class AppSelectScreen(BaseScreen):
 
     def _continue_after_download(self, rel: AssetReleaseInfo) -> None:
         """Phase 3: parse patches list (API or CLI) with gradient spinner."""
+        if rel.engine == ENGINE_RESEAM:
+            self._reseam_ready(rel)
+            return
         active_source = self.active_source
         parse_modal = ParseProgressModal(active_source, from_cli=True)
         self.app.push_screen(parse_modal)
         self.run_parse_worker(parse_modal, rel, active_source)
+
+    def _reseam_ready(self, rel: AssetReleaseInfo) -> None:
+        """UI thread: verify a Reseam bundle (signer, engine) before anything uses it."""
+        try:
+            manifest = assets_mgr.verify_reseam_bundle(rel)
+        except ReseamRefusal as e:
+            self.app.push_screen(MessageDialog("Source Refused", str(e)))
+            return
+        self.app.push_screen(
+            MessageDialog(
+                "Reseam Source Verified",
+                f"{rel.source_name} {manifest.version} is downloaded and verified "
+                f"(signer {short_key(manifest.public_key)}, engine {manifest.engine}).\n\n"
+                "Patching Reseam bundles is not available in this build yet.",
+            )
+        )
 
     @work(thread=True)
     def run_parse_worker(
