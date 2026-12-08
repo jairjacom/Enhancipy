@@ -361,8 +361,21 @@ class AssetsManager:
     # --- Fetch Release Info ---
 
     @staticmethod
+    def has_patch_bundle(release: Any) -> bool:
+        """True when a GitHub release ships a patches file an engine can run."""
+        if not isinstance(release, dict):
+            return False
+        for asset in release.get("assets") or []:
+            name = str(asset.get("name", ""))
+            if name.endswith(".asc") or name.endswith("-sources.jar"):
+                continue
+            if name.endswith((".mpp", ".rvp", ".jar")):
+                return True
+        return False
+
+    @staticmethod
     def _select_github_release(
-        data: Any, want_prerelease: bool
+        data: Any, want_prerelease: bool, require_bundle: bool = False
     ) -> Optional[Dict[str, Any]]:
         """Pick the correct release object from a GitHub API payload.
 
@@ -371,11 +384,24 @@ class AssetsManager:
         * Pre-release mode: the newest release of ANY channel (see
           ``pick_newest_release``), since a stable cut after the last dev
           build is newer than it.
+        * ``require_bundle``: only releases that ship a patches file count, so a
+          release in a format we cannot run (Reseam-only) never shadows an older
+          usable one. A dict without a bundle yields None (caller falls back to
+          the list).
         """
         if isinstance(data, dict):
+            if require_bundle and not AssetsManager.has_patch_bundle(data):
+                return None
             return data
         if not isinstance(data, list) or not data:
             return None
+        if require_bundle:
+            data = [
+                r for r in data
+                if isinstance(r, dict) and r.get("draft") is not True and AssetsManager.has_patch_bundle(r)
+            ]
+            if not data:
+                return None
         if want_prerelease:
             return pick_newest_release(data)
         # Stable: first non-prerelease, else first entry.
@@ -717,7 +743,19 @@ class AssetsManager:
                 r = requests.get(patches_api_url, headers=headers, timeout=8)
                 if r.status_code == 200:
                     data = r.json()
-                    release_obj = self._select_github_release(data, use_prerelease)
+                    release_obj = self._select_github_release(data, use_prerelease, require_bundle=True)
+                    if release_obj is None and not use_prerelease:
+                        # /releases/latest has no bundle we can run (e.g. a source
+                        # that moved to a newer format): walk the release list.
+                        r_list = requests.get(
+                            f"https://api.github.com/repos/{repo}/releases?per_page=30",
+                            headers=headers,
+                            timeout=8,
+                        )
+                        if r_list.status_code == 200:
+                            release_obj = self._select_github_release(
+                                r_list.json(), False, require_bundle=True
+                            )
                     if release_obj:
                         chosen_prerelease = bool(release_obj.get("prerelease"))
                         patches_ver = release_obj.get("tag_name", "") or ""
