@@ -90,6 +90,8 @@ class AppSelectScreen(BaseScreen):
     @work(thread=True)
     def run_assets_worker(self, modal: ProgressModal) -> None:
         try:
+            # The index lookup pins a Reseam source's signer key, so note beforehand whether it was new.
+            self._signer_was_known = bool(assets_mgr.trust.pinned(self.active_source))
             rel = assets_mgr.fetch_source_release_info(self.active_source)
             if not rel:
                 if sources_mgr.get_local_source(self.active_source):
@@ -280,7 +282,7 @@ class AppSelectScreen(BaseScreen):
     @work(thread=True)
     def run_reseam_worker(self, modal: ProgressModal, rel: AssetReleaseInfo) -> None:
         """Verify the bundle (signer, engine), then list the apps it patches."""
-        first_use = not assets_mgr.trust.pinned(rel.source_name)
+        first_use = not getattr(self, "_signer_was_known", True)
         try:
             manifest = assets_mgr.verify_reseam_bundle(rel)
             entries = bundle_apps(assets_mgr.reseam_bundle_path(rel))

@@ -196,6 +196,11 @@ class TestEvents(PatchCase):
         self.assertIn("odd manifest", joined)
         self.assertTrue(any("app.x.One" in m for _, m in self.progress))
 
+    def test_a_started_patch_is_shown_while_it_runs(self):
+        self.script(event(event="patch_started", id="app.x.Slow"), writes_output=True)
+        self.run_patch()
+        self.assertTrue(any("app.x.Slow" in m for _, m in self.progress))
+
     def test_patch_log_file_keeps_the_run_for_sharing(self):
         self.script(event(event="patch_finished", id="app.x.One", status="applied", reason=""),
                     result(True), writes_output=True)
@@ -323,7 +328,7 @@ class TestPatcherEngineDispatch(PatchCase):
         self.assertEqual(args[args.index("--trust") + 1], KEY)
         self.assertEqual(args[args.index("--abi") + 1], "arm64-v8a")
         self.assertEqual(args[args.index("--apk") + 1], str(self.apk))
-        self.assertTrue((self.td / "ws" / "storage" / "reseam_engine_key.p12").exists())
+        self.assertTrue((self.td / "ws" / "reseam_engine_key.p12").exists())
 
     def test_heap_follows_the_existing_calculation(self):
         self.script(result(True), writes_output=True)

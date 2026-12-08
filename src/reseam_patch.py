@@ -35,24 +35,24 @@ _PHASE_PROGRESS: Dict[str, Tuple[float, str]] = {
 
 ENGINE_KEY_FILE = "reseam_engine_key.p12"
 ENGINE_KEY_ALIAS = "enhancipy-engine"
-# The key never leaves this device and the file is private (0600); the password only
-# satisfies PKCS#12. Builds are re-signed with the user's own keystore afterwards.
+# The key never leaves this device and the file is private (0600, in the Termux workspace);
+# the password only satisfies PKCS#12. Re-signing builds with the user's keystore is a separate step.
 ENGINE_KEY_PASSWORD = "enhancipy-engine"
 
 
-def ensure_engine_key(storage_dir: Path) -> Tuple[Path, str]:
+def ensure_engine_key(key_dir: Path) -> Tuple[Path, str]:
     """The persistent EC P-256 PKCS#12 key the engine signs with, created on first use.
 
     Raises ReseamRuntimeError (naming keytool) when it cannot be created.
     """
-    final = storage_dir / ENGINE_KEY_FILE
+    final = key_dir / ENGINE_KEY_FILE
     if final.exists():
         return final, ENGINE_KEY_PASSWORD
     keytool = shutil.which("keytool")
     if not keytool:
         raise ReseamRuntimeError("keytool was not found. Install it with: pkg install openjdk-17", tool="keytool")
-    storage_dir.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=".engine-key-", dir=storage_dir))
+    key_dir.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=".engine-key-", dir=key_dir))
     try:
         tmp = work / "key.p12"
         proc = subprocess.run(
@@ -163,6 +163,9 @@ def _handle(
     if kind == "phase":
         progress = _PHASE_PROGRESS.get(str(data.get("phase")))
         shown = f"Phase: {data.get('phase')}"
+    elif kind == "patch_started":
+        progress = (0.5 + 0.3 * state.done / (state.done + 10), f"Patching {state.done + 1}: {patch_id}")
+        shown = ""
     elif kind == "patch_finished":
         status = data.get("status")
         reason = str(data.get("reason") or "")
@@ -246,19 +249,24 @@ def run_patch(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 text=True, bufsize=1,
             )
-            assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.rstrip("\n")
-                if not line.strip():
-                    continue
-                shown = _handle(line, state, on_progress)
-                if shown:
-                    log.write(shown + "\n")
-                    log.flush()
-                    if on_log:
-                        on_log(shown)
-            code = proc.wait()
-    except OSError as e:
+            try:
+                assert proc.stdout is not None
+                for raw in proc.stdout:
+                    line = raw.rstrip("\n")
+                    if not line.strip():
+                        continue
+                    shown = _handle(line, state, on_progress)
+                    if shown:
+                        log.write(shown + "\n")
+                        log.flush()
+                        if on_log:
+                            on_log(shown)
+                code = proc.wait()
+            finally:
+                if proc.poll() is None:  # a callback raised: do not leave the JVM running
+                    proc.kill()
+                    proc.wait()
+    except Exception as e:
         return False, f"Could not run the patch launcher: {e}"
 
     heap = _heap_mb(jvm_args)

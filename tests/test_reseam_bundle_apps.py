@@ -48,6 +48,16 @@ class TestBundleApps(unittest.TestCase):
         body = '[[patches]]\nid = "c"\ncompatibility = {kind = "universal"}\n'
         self.assertEqual(reseam.bundle_apps(bundle(self.td, body)), [])
 
+    def test_malformed_entries_are_skipped_not_misread(self):
+        body = (
+            '[[patches]]\nid = "a"\ncompatibility = {kind = "packages", packages = '
+            '[{versions = ["1"]}, {package = "com.ok", versions = "2.0"}, {package = "com.two", versions = [3, "4"]}]}\n'
+        )
+        self.assertEqual(
+            reseam.bundle_apps(bundle(self.td, body)),
+            [{"pkgName": "com.ok", "versions": []}, {"pkgName": "com.two", "versions": ["3", "4"]}],
+        )
+
     def test_unknown_manifest_format_is_refused_not_misread(self):
         with self.assertRaises(reseam.ReseamRefusal) as ctx:
             reseam.bundle_apps(bundle(self.td, "", fmt=2))

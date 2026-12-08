@@ -319,11 +319,6 @@ public final class Main {
             return list.get(list.size() - 1);
         }
 
-        String optional(String name, String fallback) {
-            List<String> list = all(name);
-            return list.isEmpty() ? fallback : list.get(list.size() - 1);
-        }
-
         boolean flag(String name) {
             return values.containsKey(name);
         }

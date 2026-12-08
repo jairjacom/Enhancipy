@@ -232,9 +232,13 @@ def bundle_apps(path: Path) -> List[Dict[str, Any]]:
     versions: Dict[str, List[str]] = {}
     for patch in _bundle_patches(path):
         for entry in _packages(patch) or []:
-            seen = versions.setdefault(str(entry.get("package")), [])
-            for version in entry.get("versions") or []:
-                if version not in seen:
+            package = entry.get("package")
+            if not isinstance(package, str) or not package:
+                continue
+            seen = versions.setdefault(package, [])
+            listed = entry.get("versions")
+            for version in listed if isinstance(listed, list) else []:
+                if str(version) not in seen:
                     seen.append(str(version))
     return [{"pkgName": pkg, "versions": versions[pkg]} for pkg in sorted(versions)]
 
@@ -244,6 +248,8 @@ def default_patch_ids(path: Path, package: str) -> List[str]:
 
     That is every visible patch that is on by default and either names the app or is
     universal. Hidden patches are dependencies, which the engine pulls in itself.
+
+    A bridge: the patch-selection step reads defaults from the launcher's inspect output instead.
     """
     ids: List[str] = []
     for patch in _bundle_patches(path):

@@ -309,7 +309,8 @@ class PatcherEngine:
                 "Fetch the source's patches again from Patch App, then retry."
             )
         try:
-            key_file, key_password = ensure_engine_key(self.storage_dir)
+            # The workspace is private to Termux; the shared storage folder is readable by other apps.
+            key_file, key_password = ensure_engine_key(self.workspace_dir)
         except ReseamRuntimeError as e:
             return False, str(e)
         enabled_ids = reseam.default_patch_ids(cfg.patches_file, cfg.pkg_name)
@@ -319,7 +320,7 @@ class PatcherEngine:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.log_file.write_text(
             "\n".join([
-                "ENHANCIFY PATCHING LOGS (Reseam bundle)",
+                "ENHANCIPY PATCHING LOGS (Reseam bundle)",
                 f"Device        : {specs.device_brand} {specs.device_name} ({specs.arch})",
                 f"Available RAM : {specs.available_ram_mb} MB, heap {heap_mb} MB, {gc_mode}",
                 f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
@@ -358,7 +359,12 @@ class PatcherEngine:
                 )
 
         if cfg.patches_file.suffix == ".reseam":
-            return self._run_reseam(cfg, log_callback, progress_callback)
+            try:
+                return self._run_reseam(cfg, log_callback, progress_callback)
+            except reseam.ReseamRefusal as e:
+                return False, str(e)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return False, f"Reseam patching failed: {e}"
 
         if not shutil.which("java"):
             return False, "Java runtime (OpenJDK 17/21/25) not found in PATH!"

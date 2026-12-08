@@ -21,6 +21,7 @@ from src.config import config
 from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult, app_installer, rish_export_name
 from src.patcher import PatchExecutionConfig, patcher_engine
+from src.reseam import ENGINE_RESEAM
 from src.sources import sources_mgr
 from src.theme import palette
 from src.tui.screens.base import BaseScreen
@@ -108,25 +109,23 @@ class PatchProgressScreen(BaseScreen):
             cli_jars = list(assets_mgr.assets_dir.glob("CLI-*.jar"))
         src_dir = assets_mgr.assets_dir / source_name
         patch_files = list(src_dir.glob("Patches-*.*"))
-        patch_bins = [p for p in patch_files if p.suffix.lower() in [".jar", ".rvp", ".mpp", ".reseam"]]
+        # The app list says which engine this app came from; never mix formats by file age
+        # (a source can hold both a .mpp and a .reseam after switching channels).
+        want_reseam = app_info.get("engine") == ENGINE_RESEAM
+        patch_bins = [
+            p for p in patch_files
+            if p.suffix.lower() in ([".reseam"] if want_reseam else [".jar", ".rvp", ".mpp"])
+        ]
 
-        if not patch_bins or not Path(input_apk).exists():
+        # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
+        if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jars):
             self.app.push_screen(
                 MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
             )
             return
 
         latest_patch_bin = max(patch_bins, key=lambda p: p.stat().st_mtime)
-        # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
-        if latest_patch_bin.suffix.lower() == ".reseam":
-            latest_cli_jar = None
-        elif cli_jars:
-            latest_cli_jar = max(cli_jars, key=lambda p: p.stat().st_mtime)
-        else:
-            self.app.push_screen(
-                MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
-            )
-            return
+        latest_cli_jar = None if want_reseam else max(cli_jars, key=lambda p: p.stat().st_mtime)
 
         cfg = PatchExecutionConfig(
             source_name=source_name,

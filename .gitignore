@@ -9,6 +9,7 @@ apps_meta/
 bin/
 cli_cache/
 storage/
+reseam_engine_key.p12
 reseam_runtime/
 
 # User data and local state
