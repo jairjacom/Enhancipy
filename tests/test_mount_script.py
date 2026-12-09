@@ -21,6 +21,9 @@ from unittest.mock import patch
 from src.installer import AppInstaller
 
 MOUNT = Path(__file__).resolve().parent.parent / "system" / "mount.sh"
+# Termux has no /usr/bin/env; a literal shebang makes every stub fail to exec and
+# the script silently falls through to the device's real pm/dumpsys.
+SHEBANG = f"#!{shutil.which('bash')}\n"
 STUBS = {
     "pm": 'case "$1" in\n'
           '  list) [ -e "$SB/installed" ] && echo package:com.test.app ;;\n'
@@ -45,7 +48,7 @@ class TestMountScript(unittest.TestCase):
         bins.mkdir(parents=True)
         for name, body in STUBS.items():
             f = bins / name
-            f.write_text("#!/usr/bin/env bash\n" + body)
+            f.write_text(SHEBANG + body)
             f.chmod(f.stat().st_mode | stat.S_IEXEC)
         text = MOUNT.read_text()
         # Device-only absolute dirs -> sandbox.
@@ -115,7 +118,7 @@ class TestMountScript(unittest.TestCase):
     def test_missing_stock_but_app_installed_mounts_with_clear_log(self):
         (self.apps / "1.0.apk").unlink()
         (self.sb / "installed").write_text("")
-        (self.tmp / "bin" / "dumpsys").write_text('#!/usr/bin/env bash\necho "    versionName=2.0"\n')
+        (self.tmp / "bin" / "dumpsys").write_text(SHEBANG + 'echo "    versionName=2.0"\n')
         r = self.run_script(str(self.ws), str(self.patched))
         self.assertEqual(r.returncode, 0, self.log() + r.stderr)
         self.assertIn("NOT installed (found 2.0)", self.log())
@@ -133,7 +136,7 @@ class TestMountScript(unittest.TestCase):
         """dumpsys prints versionName once per package entry; only the first counts."""
         (self.sb / "installed").write_text("")
         dumpsys = self.tmp / "bin" / "dumpsys"
-        dumpsys.write_text('#!/usr/bin/env bash\necho "    versionName=1.0"\necho "    versionName=0.9"\n')
+        dumpsys.write_text(SHEBANG + 'echo "    versionName=1.0"\necho "    versionName=0.9"\n')
         self.run_script(str(self.ws), str(self.patched))
         self.assertNotIn("NOT installed", self.log())
 
