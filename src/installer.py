@@ -18,7 +18,8 @@ from typing import Callable, NamedTuple, Optional, Tuple
 from src.config import config
 from src.deps import DependencyBootstrap
 from src.environment import env
-from src.features import KeystoreManager
+from src.features import ActiveKeystore, KeystoreManager
+from src.patcher import KeystoreSetupError, resolve_reseam_identity
 from src.utils import rish_environ, run_command, run_rish
 
 
@@ -101,15 +102,13 @@ class AppInstaller:
 
     # --- Custom Keystore Signing ---
 
-    def sign_with_custom_keystore(
+    def sign_with_keystore(
         self,
         apk_path: Path,
+        active: ActiveKeystore,
         progress_callback: Optional[Callable[[str], None]] = None,
     ) -> Tuple[bool, str]:
-        """Sign APK using custom keystore, apksigner.jar, and Bouncy Castle."""
-        active, reason = self.keystores.resolve_active_keystore()
-        if active is None:
-            return False, reason
+        """Sign APK with the given keystore, apksigner.jar, and Bouncy Castle."""
 
         apksigner_jar = next(self.utils_dir.glob("apksigner*.jar"), None)
         bc_jar = next(self.utils_dir.glob("bcprov*.jar"), None)
@@ -207,7 +206,7 @@ class AppInstaller:
             code, out, err = run_command(cmd, timeout=30)
             if code == 0 and signed_out.exists():
                 shutil.move(str(signed_out), str(apk_path))
-                return True, "APK signed successfully with custom keystore!"
+                return True, f"APK signed successfully with {active.path.name}!"
             else:
                 return False, f"Signing failed: {out}\n{err}"
         finally:
@@ -273,6 +272,25 @@ class AppInstaller:
 
         return False, last_reason
 
+    def _final_signer(self, reseam: bool) -> Tuple[Optional[ActiveKeystore], str]:
+        """The keystore to re-sign the patched APK with, or (None, reason) on failure.
+
+        (None, "") means the APK already carries the right signature.
+        A Reseam build always belongs to the user's keystore (custom, else
+        revancify.keystore), unless the engine already signed with it. Classic
+        builds are re-signed only for a custom keystore: the CLI signs with
+        revancify.keystore itself otherwise.
+        """
+        if reseam:
+            try:
+                identity = resolve_reseam_identity(self.workspace_dir, self.storage_dir)
+            except KeystoreSetupError as e:
+                return None, str(e)
+            return (None, "") if identity.engine_signs_directly else (identity.keystore, "")
+        if config.is_on("Use_CUSTOM_KEYSTORE"):
+            return self.keystores.resolve_active_keystore()
+        return None, ""
+
     def install_or_export(
         self,
         apk_path: Path,
@@ -284,16 +302,21 @@ class AppInstaller:
         has_rish: bool,
         progress_callback: Optional[Callable[[str], None]] = None,
         stock_apk: Optional[Path] = None,
+        reseam: bool = False,
     ) -> InstallResult:
         """Finalize APK, realign, sign, and install/export according to privilege level."""
-        # 1. Realign/sign with the custom keystore. Skipped in root mode: the
+        # 1. Realign/sign with the user's keystore. Skipped in root mode: the
         # patched APK is bind-mounted over the stock one, so no signature is
         # ever verified and re-signing is wasted work.
-        if config.is_on("Use_CUSTOM_KEYSTORE") and not has_root:
-            self.realign_apk(apk_path, progress_callback)
-            ok, msg = self.sign_with_custom_keystore(apk_path, progress_callback)
-            if not ok:
-                return InstallResult(False, f"Signing failed: {msg}")
+        if not has_root:
+            signer, reason = self._final_signer(reseam)
+            if signer is None and reason:
+                return InstallResult(False, f"Signing failed: {reason}")
+            if signer is not None:
+                self.realign_apk(apk_path, progress_callback)
+                ok, msg = self.sign_with_keystore(apk_path, signer, progress_callback)
+                if not ok:
+                    return InstallResult(False, f"Signing failed: {msg}")
 
         # 2. Root Mode Mount
         if has_root:

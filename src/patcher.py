@@ -19,7 +19,7 @@ from src import reseam
 from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
-from src.features import KeystoreManager
+from src.features import ActiveKeystore, KeystoreManager
 from src.reseam_patch import PatchJob, ensure_engine_key
 from src.reseam_patch import run_patch as run_reseam_patch
 from src.reseam_runtime import ReseamRuntimeError, get_runtime
@@ -124,6 +124,52 @@ def prepare_revancify_keystore(ks: Path, utils_dir: Path) -> SigningCredentials:
         f"{ks.name} can't be opened with any known credentials (it was probably created by another tool).\n"
         f"Delete {ks} to let EnhanciPy create a new one (apps signed with the old key must be "
         "uninstalled before the new build can be installed), or turn on 'Use Custom Keystore'."
+    )
+
+
+@dataclass(frozen=True)
+class ReseamIdentity:
+    """Whose signature a Reseam build ends up with.
+
+    keystore is the user's own: the custom one when "Use Custom Keystore" is on,
+    else revancify.keystore. The engine can only sign with an EC P-256 PKCS#12,
+    so it uses that keystore directly when it qualifies; otherwise it signs with
+    the persistent engine key and the installer re-signs with `keystore`.
+    """
+
+    keystore: ActiveKeystore
+    engine_signs_directly: bool
+
+
+def _engine_can_use(ks: ActiveKeystore) -> bool:
+    """True for a single-entry EC P-256 PKCS#12 whose key password equals its store password."""
+    if ks.keystore_type != "PKCS12" or ks.key_password != ks.keystore_password:
+        return False
+    keytool = shutil.which("keytool")
+    if not keytool:
+        return False
+    code, out, _ = run_command(
+        [keytool, "-list", "-v", "-keystore", str(ks.path), "-storetype", "PKCS12", "-storepass", ks.keystore_password],
+        timeout=60,
+    )
+    return code == 0 and "contains 1 entry" in out and re.search(r"secp256r1|prime256v1", out) is not None
+
+
+def resolve_reseam_identity(workspace_dir: Path, storage_dir: Path) -> ReseamIdentity:
+    """The keystore a Reseam build must carry the signature of. Raises KeystoreSetupError."""
+    if config.is_on("Use_CUSTOM_KEYSTORE"):
+        active, reason = KeystoreManager(workspace_dir).resolve_active_keystore()
+        if active is None:
+            raise KeystoreSetupError(
+                f"Use Custom Keystore is on, but the keystore can't be used:\n{reason}\n\n"
+                "Fix it in Keystore Manager or turn off 'Use Custom Keystore'."
+            )
+        return ReseamIdentity(active, _engine_can_use(active))
+    ks = storage_dir / REVANCIFY_KEYSTORE
+    creds = prepare_revancify_keystore(ks, workspace_dir / "utils")
+    return ReseamIdentity(
+        ActiveKeystore(ks, creds.alias, creds.store_password, creds.entry_password, "BKS"),
+        engine_signs_directly=False,
     )
 
 
@@ -319,9 +365,13 @@ class PatcherEngine:
                 "Fetch the source's patches again from Patch App, then retry."
             )
         try:
-            # The workspace is private to Termux; the shared storage folder is readable by other apps.
-            key_file, key_password = ensure_engine_key(self.workspace_dir)
-        except ReseamRuntimeError as e:
+            identity = resolve_reseam_identity(self.workspace_dir, self.storage_dir)
+            if identity.engine_signs_directly:
+                key_file, key_password = identity.keystore.path, identity.keystore.keystore_password
+            else:
+                # The workspace is private to Termux; the shared storage folder is readable by other apps.
+                key_file, key_password = ensure_engine_key(self.workspace_dir)
+        except (ReseamRuntimeError, KeystoreSetupError) as e:
             return False, str(e)
         enabled_ids = reseam.default_patch_ids(cfg.patches_file, cfg.pkg_name)
         heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()

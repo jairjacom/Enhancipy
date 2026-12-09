@@ -178,7 +178,7 @@ class TestInstallerRootBranch(unittest.TestCase):
 
     def test_root_never_resigns_with_custom_keystore(self):
         with patch("src.installer.config.is_on", side_effect=lambda k: k == "Use_CUSTOM_KEYSTORE"), \
-             patch.object(AppInstaller, "sign_with_custom_keystore") as sign, \
+             patch.object(AppInstaller, "sign_with_keystore") as sign, \
              patch.object(AppInstaller, "realign_apk") as realign, \
              patch("src.installer.run_command", return_value=(0, "", "")):
             res = self.installer.install_or_export(

@@ -253,7 +253,10 @@ class PatchProgressScreen(BaseScreen):
 
         modal = ProgressModal("Installing APK", "Finalizing, signing, and installing APK...")
         self.app.push_screen(modal)
-        self.run_install_worker(modal, app_name, pkg_name, app_ver, source_name)
+        self.run_install_worker(
+            modal, app_name, pkg_name, app_ver, source_name,
+            app_info.get("engine") == ENGINE_RESEAM,
+        )
 
     @work(thread=True)
     def run_install_worker(
@@ -263,6 +266,7 @@ class PatchProgressScreen(BaseScreen):
         pkg_name: str,
         app_ver: str,
         source_name: str,
+        reseam: bool,
     ) -> None:
         try:
             # Live re-probe (refresh=True): a stale boot-time negative must not
@@ -280,6 +284,7 @@ class PatchProgressScreen(BaseScreen):
                 has_rish,
                 progress_callback=lambda m: modal.update_message(m),
                 stock_apk=getattr(self, "input_apk", None),
+                reseam=reseam,
             )
             if getattr(res, "pkg_name", None):
                 self._install_ctx["pkg_name"] = res.pkg_name
