@@ -142,6 +142,7 @@ class PatchesManager:
         enabled_patches: Set[str],
         options_list: List[Dict[str, Any]],
         multi_sources: Optional[List[str]] = None,
+        by_id: bool = False,
     ) -> bool:
         """Update saved selection for a package and persist to storage."""
         saved = self.load_saved_patches(source_name, multi_sources)
@@ -171,15 +172,18 @@ class PatchesManager:
             if entry.get("pkgName") == pkg_name:
                 entry["patches"] = sorted(list(enabled_patches))
                 entry["options"] = persisted_options
+                self._mark_key(entry, by_id)
                 found = True
                 break
 
         if not found:
-            saved.append({
+            entry = {
                 "pkgName": pkg_name,
                 "patches": sorted(list(enabled_patches)),
                 "options": persisted_options,
-            })
+            }
+            self._mark_key(entry, by_id)
+            saved.append(entry)
 
         return self.save_patches(source_name, saved, multi_sources)
 
@@ -189,16 +193,41 @@ class PatchesManager:
         pkg_name: str,
         enabled_patches: Set[str],
         multi_sources: Optional[List[str]] = None,
+        by_id: bool = False,
     ) -> bool:
         """Persist only the enabled patch names, leaving saved options alone."""
         saved = self.load_saved_patches(source_name, multi_sources)
         for entry in saved:
             if entry.get("pkgName") == pkg_name:
                 entry["patches"] = sorted(enabled_patches)
+                self._mark_key(entry, by_id)
                 break
         else:
-            saved.append({"pkgName": pkg_name, "patches": sorted(enabled_patches), "options": []})
+            entry = {"pkgName": pkg_name, "patches": sorted(enabled_patches), "options": []}
+            self._mark_key(entry, by_id)
+            saved.append(entry)
         return self.save_patches(source_name, saved, multi_sources)
+
+    @staticmethod
+    def _mark_key(entry: Dict[str, Any], by_id: bool) -> None:
+        """Record what the entry's patch list is keyed by: ids (Reseam sources) or names (every other engine)."""
+        if by_id:
+            entry["keyedBy"] = "id"
+        else:
+            entry.pop("keyedBy", None)
+
+    def reset_name_selection(self, source_name: str, multi_sources: Optional[List[str]] = None) -> bool:
+        """Drop saved selections that are keyed by patch name; a Reseam source selects by id.
+
+        True when something was dropped, so the caller can tell the user once: afterwards
+        nothing name-keyed is left to drop.
+        """
+        saved = self.load_saved_patches(source_name, multi_sources)
+        kept = [e for e in saved if e.get("keyedBy") == "id"]
+        if len(kept) == len(saved):
+            return False
+        self.save_patches(source_name, kept, multi_sources)
+        return True
 
     @staticmethod
     def _is_missing_path(value: Any) -> bool:

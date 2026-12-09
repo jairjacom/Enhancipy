@@ -20,7 +20,7 @@ from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
 from src.features import ActiveKeystore, KeystoreManager
-from src.reseam_patch import PatchJob, ensure_engine_key
+from src.reseam_patch import PatchJob, ensure_engine_key, job_options
 from src.reseam_patch import run_patch as run_reseam_patch
 from src.reseam_runtime import ReseamRuntimeError, get_runtime
 from src.utils import run_command
@@ -156,6 +156,14 @@ MIN_HEAP_MB = 1024
 CLI_MIN_JAVA_VERSION: Dict[str, int] = {
     "MorpheApp/morphe-cli": 21,
 }
+
+
+def input_apk_for(app_info: Dict[str, Any], workspace_dir: Path) -> Path:
+    """The APK that gets patched: the one the app flow produced, else the workspace copy of this version."""
+    chosen = app_info.get("apk_path") or app_info.get("imported_file")
+    if chosen and Path(chosen).exists():
+        return Path(chosen)
+    return workspace_dir / "apps" / app_info.get("appName", "") / f"{app_info.get('version', '1.0')}.apk"
 
 
 @dataclass
@@ -352,7 +360,7 @@ class PatcherEngine:
                 key_file, key_password = ensure_engine_key(self.workspace_dir)
             except ReseamRuntimeError as e:
                 return False, str(e)
-        enabled_ids = reseam.default_patch_ids(cfg.patches_file, cfg.pkg_name)
+        enabled_ids = sorted(cfg.enabled_patches)  # the ids chosen on the patch screen
         heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()
 
         specs = env.get_device_specs()
@@ -364,7 +372,7 @@ class PatcherEngine:
                 f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
                 f"Source        : {cfg.source_name}",
                 f"Bundle        : {cfg.patches_file.name}",
-                f"Patches       : {len(enabled_ids)} enabled by default",
+                f"Patches       : {len(enabled_ids)} selected",
                 "",
             ]) + "\n"
         )
@@ -377,6 +385,7 @@ class PatcherEngine:
             signing_p12=key_file,
             signing_password=key_password,
             enabled_ids=enabled_ids,
+            options=job_options(cfg.patch_options, enabled_ids),
         )
         return run_reseam_patch(get_runtime(), job, jvm_args, self.log_file, log_callback, progress_callback)
 

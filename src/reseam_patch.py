@@ -98,6 +98,7 @@ class PatchJob:
     disabled_ids: Sequence[str] = ()
     ignore_versions: bool = False
     leave_out_failed: bool = False
+    options: Dict[str, Dict[str, str]] = field(default_factory=dict)  # patch id -> option key -> value text
 
 
 def build_patch_args(job: PatchJob) -> List[str]:
@@ -115,6 +116,9 @@ def build_patch_args(job: PatchJob) -> List[str]:
         args += ["--enable", patch_id]
     for patch_id in job.disabled_ids:
         args += ["--disable", patch_id]
+    for patch_id, values in job.options.items():
+        for key, text in values.items():
+            args += ["--option", patch_id, key, text]
     if job.ignore_versions:
         args.append("--ignore-versions")
     if job.leave_out_failed:
@@ -196,6 +200,8 @@ def _handle(
 
 def _failure_message(code: int, state: _Run, heap_mb: str) -> str:
     detail = str((state.result or {}).get("message") or "")
+    if (state.result or {}).get("invalid_option") and detail:
+        return detail  # the launcher already named the patch and option
     failed = dict(state.failed)
     for patch_id in (state.result or {}).get("failed") or []:
         failed.setdefault(str(patch_id), "")
@@ -279,3 +285,212 @@ def run_patch(
         return False, f"No patch could be applied to this APK. {state.skipped[0]}"
     note = f" ({state.applied} applied, {len(state.skipped)} skipped)" if state.skipped else ""
     return True, f"Patching completed successfully!{note} Output: {job.output.name}"
+
+
+# ------------------------------------------------------------------ inspect
+
+OPTION_TYPES = ("string", "bool", "int", "float", "string_list", "path")
+
+
+@dataclass
+class PatchOption:
+    key: str
+    title: str
+    description: str
+    type: str  # one of OPTION_TYPES
+    default: Optional[str]  # the bundle's default as the text the launcher accepts
+    required: bool = False
+    values: List[str] = field(default_factory=list)  # the allowed values; empty = unrestricted
+    allows_custom: bool = True
+
+
+@dataclass
+class InspectedPatch:
+    id: str
+    name: str
+    description: str
+    default: bool
+    hidden: bool
+    incompatible: str  # "" = fits the app, "version" = other versions only, "package" = another app
+    supported_versions: List[str]
+    dependencies: List[str]  # ids of the patches this one pulls in
+    options: List[PatchOption]
+
+
+@dataclass
+class Inspection:
+    package: str
+    version: str
+    patches: List[InspectedPatch]
+
+    def by_id(self) -> Dict[str, InspectedPatch]:
+        return {p.id: p for p in self.patches}
+
+    def selectable(self) -> List[InspectedPatch]:
+        """What the user can choose from: visible patches that are not for another app.
+
+        Hidden patches are dependencies, which the engine pulls in by itself.
+        """
+        return [p for p in self.patches if not p.hidden and p.incompatible != "package"]
+
+    def default_ids(self) -> List[str]:
+        return [p.id for p in self.selectable() if p.default and not p.incompatible]
+
+    def pulled_in(self, selected: Sequence[str]) -> List[InspectedPatch]:
+        """Patches the engine adds for ``selected``, directly or through other dependencies."""
+        index = self.by_id()
+        chosen = set(selected)
+        found: Dict[str, InspectedPatch] = {}
+        pending = [i for i in selected if i in index]
+        while pending:
+            for dep_id in index[pending.pop()].dependencies:
+                dep = index.get(dep_id)
+                if dep is not None and dep_id not in chosen and dep_id not in found:
+                    found[dep_id] = dep
+                    pending.append(dep_id)
+        return sorted(found.values(), key=lambda p: p.name.lower())
+
+
+def _parse_option(raw: dict) -> PatchOption:
+    kind = str(raw.get("type", "string"))
+    default = raw.get("default")
+    return PatchOption(
+        key=str(raw["key"]),
+        title=str(raw.get("title") or raw["key"]),
+        description=str(raw.get("description") or ""),
+        type=kind if kind in OPTION_TYPES else "string",
+        default=None if default is None else str(default),
+        required=bool(raw.get("required")),
+        values=[str(v) for v in raw.get("values") or []],
+        allows_custom=bool(raw.get("allows_custom", True)),
+    )
+
+
+def parse_inspection(data: dict) -> Inspection:
+    patches = [
+        InspectedPatch(
+            id=str(p["id"]),
+            name=str(p.get("name") or p["id"]),
+            description=str(p.get("description") or ""),
+            default=bool(p.get("default")),
+            hidden=bool(p.get("hidden")),
+            incompatible=str(p.get("incompatible") or ""),
+            supported_versions=[str(v) for v in p.get("supported_versions") or []],
+            dependencies=[str(d) for d in p.get("dependencies") or []],
+            options=[_parse_option(o) for o in p.get("options") or []],
+        )
+        for p in data.get("patches") or []
+    ]
+    return Inspection(str(data.get("package") or ""), str(data.get("version") or ""), patches)
+
+
+def inspect_bundle(
+    runtime: ReseamRuntime,
+    apk: Path,
+    bundle: Path,
+    trusted_key: str,
+    abi: str,
+    jvm_args: Sequence[str] = ("-Xmx768m",),
+    progress: Optional[Callable[[str], None]] = None,
+) -> Inspection:
+    """The bundle's patches as they apply to ``apk``. Raises ReseamRuntimeError with a user-facing message."""
+    java, engine_dir, launcher = runtime.prepare(progress=progress)
+    cmd = runtime.launcher_command(
+        java, engine_dir, launcher,
+        "inspect", "--apk", str(apk), "--bundle", str(bundle), "--trust", trusted_key, "--abi", abi,
+        jvm_args=list(jvm_args),
+    )
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ReseamRuntimeError(f"Could not run the patch launcher: {e}")
+
+    answer: Optional[dict] = None
+    for line in proc.stdout.splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("event") in ("inspect", "result"):
+            answer = data
+    if proc.returncode == 0 and answer and answer.get("event") == "inspect":
+        try:
+            return parse_inspection(answer)
+        except (KeyError, TypeError, ValueError) as e:
+            raise ReseamRuntimeError(f"The launcher's patch list could not be read ({e}).")
+
+    state = _Run(result=answer if answer and answer.get("event") == "result" else None)
+    state.saw_out_of_memory = "OutOfMemoryError" in proc.stdout + proc.stderr
+    raise ReseamRuntimeError(_failure_message(proc.returncode, state, _heap_mb(jvm_args)))
+
+
+# ------------------------------------------------------------ option values
+
+
+def option_text(opt_type: str, value) -> str:
+    """A saved option value as the text the launcher parses."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if opt_type == "string_list":
+        return ",".join(t.strip() for t in str(value).split(",") if t.strip())
+    return str(value)
+
+
+def typed_default(opt: PatchOption):
+    """The bundle default as the Python value the options screen edits."""
+    text = opt.default
+    if text is None:
+        return None
+    try:
+        if opt.type == "bool":
+            return text.strip().lower() == "true"
+        if opt.type == "int":
+            return int(text)
+        if opt.type == "float":
+            return float(text)
+    except ValueError:
+        return None
+    return text
+
+
+def option_entries(patch: InspectedPatch) -> List[Dict]:
+    """The options of one patch in the shape the options screen edits.
+
+    ``patchName`` carries the patch id (the key selections are stored by) and ``patchLabel`` its name.
+    """
+    ui_type = {"bool": "Boolean", "int": "Number", "float": "Float", "string_list": "List"}
+    entries = []
+    for opt in patch.options:
+        default = typed_default(opt)
+        entries.append({
+            "patchName": patch.id,
+            "patchLabel": patch.name,
+            "key": opt.key,
+            "title": opt.title,
+            "description": opt.description,
+            "type": ui_type.get(opt.type, "String"),
+            "default": default,
+            "value": default,
+            # A fixed set of text values is a menu; a list option's set is a checklist.
+            "values": {v: v for v in opt.values} if opt.type != "string_list" and opt.values and not opt.allows_custom else {},
+            "choices": opt.values if opt.type == "string_list" else [],
+        })
+    return entries
+
+
+def job_options(entries: Sequence[Dict], enabled: Sequence[str]) -> Dict[str, Dict[str, str]]:
+    """Option values to send for the enabled patches: only those the user changed from the default."""
+    kinds = {"Boolean": "bool", "Number": "int", "Float": "float", "List": "string_list"}
+    out: Dict[str, Dict[str, str]] = {}
+    chosen = set(enabled)
+    for entry in entries:
+        value = entry.get("value")
+        if entry.get("patchName") not in chosen or value is None or value == entry.get("default"):
+            continue
+        text = option_text(kinds.get(entry.get("type"), "string"), value)
+        out.setdefault(entry["patchName"], {})[entry["key"]] = text
+    return out

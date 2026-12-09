@@ -243,22 +243,10 @@ def bundle_apps(path: Path) -> List[Dict[str, Any]]:
     return [{"pkgName": pkg, "versions": versions[pkg]} for pkg in sorted(versions)]
 
 
-def default_patch_ids(path: Path, package: str) -> List[str]:
-    """Ids of the patches the bundle enables by default for ``package``, in bundle order.
-
-    That is every visible patch that is on by default and either names the app or is
-    universal. Hidden patches are dependencies, which the engine pulls in itself.
-
-    A bridge: the patch-selection step reads defaults from the launcher's inspect output instead.
-    """
-    ids: List[str] = []
-    for patch in _bundle_patches(path):
-        if not patch.get("enabled_by_default") or patch.get("hidden"):
-            continue
-        apps = _packages(patch)
-        if apps is None or any(e.get("package") == package for e in apps):
-            ids.append(str(patch.get("id")))
-    return ids
+def latest_bundle(source_dir: Path) -> Optional[Path]:
+    """The newest downloaded ``.reseam`` bundle of a source (several accumulate across updates)."""
+    found = list(source_dir.glob(f"Patches-*{BUNDLE_EXT}"))
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
 
 
 # ------------------------------------------------------------------- engine

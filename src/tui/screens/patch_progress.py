@@ -20,7 +20,7 @@ from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult, app_installer, rish_export_name
-from src.patcher import PatchExecutionConfig, patcher_engine
+from src.patcher import PatchExecutionConfig, input_apk_for, patcher_engine
 from src.reseam import ENGINE_RESEAM
 from src.sources import sources_mgr
 from src.theme import palette
@@ -84,9 +84,7 @@ class PatchProgressScreen(BaseScreen):
         options_list = app_info.get("configured_options", [])
 
         # Paths
-        input_apk = app_info.get("apk_path") or app_info.get("imported_file")
-        if not input_apk or not Path(input_apk).exists():
-            input_apk = assets_mgr.workspace_dir / "apps" / app_name / f"{app_ver}.apk"
+        input_apk = input_apk_for(app_info, assets_mgr.workspace_dir)
 
         output_apk = assets_mgr.workspace_dir / "apps" / app_name / f"{app_ver}-{source_name}.apk"
         self.output_apk = output_apk

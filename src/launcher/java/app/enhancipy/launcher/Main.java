@@ -12,6 +12,15 @@
  */
 package app.enhancipy.launcher;
 
+import app.reseam.sdk.AppIdentity;
+import app.reseam.sdk.BundleMetadata;
+import app.reseam.sdk.Incompatibility;
+import app.reseam.sdk.InspectRequest;
+import app.reseam.sdk.InspectResponse;
+import app.reseam.sdk.OptionDeclaration;
+import app.reseam.sdk.OptionValue;
+import app.reseam.sdk.PatchMetadata;
+import app.reseam.sdk.PatchSpec;
 import app.reseam.sdk.Abi;
 import app.reseam.sdk.InstallMethod;
 import app.reseam.sdk.LogLevel;
@@ -41,10 +50,11 @@ import java.util.List;
  *
  * <pre>
  * health
- * (inspect, which needs an APK, follows with patch selection)
+ * inspect --apk FILE --bundle FILE --trust KEY --abi ABI
  * patch   --apk FILE --bundle FILE --trust KEY --abi ABI --out FILE
  *         --signing-p12 FILE --signing-password PW
  *         --enable ID [--enable ID]... [--disable ID]...
+ *         [--option ID KEY VALUE]...
  *         [--ignore-versions] [--leave-out-failed]
  * </pre>
  *
@@ -74,6 +84,13 @@ public final class Main {
         }
     }
 
+    /** An option value the bundle rejects; reported with exit code USAGE and flagged so EnhanciPy shows the text as is. */
+    private static final class InvalidOptionException extends Exception {
+        InvalidOptionException(String message) {
+            super(message);
+        }
+    }
+
     public static void main(String[] args) {
         int code;
         try {
@@ -84,6 +101,9 @@ public final class Main {
             switch (args[0]) {
                 case "health":
                     code = health();
+                    break;
+                case "inspect":
+                    code = guarded(() -> inspect(parsed));
                     break;
                 case "patch":
                     code = guarded(() -> patch(parsed));
@@ -113,6 +133,9 @@ public final class Main {
         }
         try {
             return command.run();
+        } catch (InvalidOptionException e) {
+            System.out.println(result(false, e.getMessage(), List.of(), true));
+            return USAGE;
         } catch (UsageException e) {
             System.out.println(result(false, e.getMessage(), List.of()));
             return USAGE;
@@ -131,6 +154,7 @@ public final class Main {
             return PATCH_FAILED;
         } catch (Throwable t) {
             System.out.println(result(false, "unexpected failure: " + t, List.of()));
+            t.printStackTrace();
             return PATCH_FAILED;
         }
     }
@@ -184,7 +208,8 @@ public final class Main {
 
         // Only the ids EnhanciPy sends are enabled; the bundle's own presets are not used.
         PatchSelection selection = new PatchSelection(
-                PatchPreset.NONE, args.all("enable"), args.all("disable"), new HashMap<>(), args.flag("ignore-versions"));
+                PatchPreset.NONE, args.all("enable"), args.all("disable"),
+                options(args, apk, bundle, abi, trust), args.flag("ignore-versions"));
 
         PatchRequest request = new PatchRequest(
                 apk, List.of(), List.of(bundle), trust, selection, new PatchOutput.SingleFile(outFile),
@@ -249,11 +274,145 @@ public final class Main {
         return abi;
     }
 
+    // ----------------------------------------------------------------- inspect
+
+    private static InspectResponse inspectBundle(String apk, String bundle, Abi abi, Trust trust) {
+        return ReseamSdkKt.inspect(new InspectRequest(apk, List.of(), List.of(bundle), List.of(abi), trust));
+    }
+
+    /**
+     * One {"event":"inspect"} line: the app and every patch of the bundle with its id, texts,
+     * default, dependencies, compatibility and typed options.
+     */
+    private static int inspect(Args args) throws Exception {
+        InspectResponse response = inspectBundle(
+                args.required("apk"), args.required("bundle"), abi(args.required("abi")), new Trust(args.all("trust")));
+        for (BundleMetadata bundle : response.getBundles()) {
+            if (!bundle.getTrusted()) {
+                System.out.println(result(false, "The bundle's signer is not trusted: " + bundle.getPublicKey(), List.of()));
+                return UNTRUSTED_OR_ENGINE_MISMATCH;
+            }
+            if (bundle.getProblem() != null) {
+                System.out.println(result(false, String.valueOf(bundle.getProblem()), List.of()));
+                return exitFor(bundle.getProblem());
+            }
+        }
+        AppIdentity app = response.getApk().getIdentity();
+        StringBuilder out = new StringBuilder("{\"event\":\"inspect\",\"ok\":true")
+                .append(",\"package\":").append(quote(text(app.getPackageName())))
+                .append(",\"version\":").append(quote(text(app.getVersionName())))
+                .append(",\"patches\":[");
+        boolean firstPatch = true;
+        for (PatchMetadata meta : response.getPatches()) {
+            PatchSpec spec = meta.getSpec();
+            Incompatibility inc = meta.getIncompatibility();
+            String incompatible = "";
+            List<String> supported = List.of();
+            if (inc instanceof Incompatibility.Version) {
+                incompatible = "version";
+                supported = ((Incompatibility.Version) inc).getExpectedNames();
+            } else if (inc != null) {
+                incompatible = "package";
+            }
+            List<String> dependencies = new ArrayList<>();
+            for (PatchRef ref : spec.getDependencies()) {
+                dependencies.add(ref.getId());
+            }
+            out.append(firstPatch ? "" : ",")
+                    .append("{\"id\":").append(quote(spec.getId()))
+                    .append(",\"name\":").append(quote(spec.getName()))
+                    .append(",\"description\":").append(quote(text(spec.getDescription())))
+                    .append(",\"default\":").append(spec.getEnabledByDefault())
+                    .append(",\"hidden\":").append(spec.getHidden())
+                    .append(",\"incompatible\":").append(quote(incompatible))
+                    .append(",\"supported_versions\":").append(array(supported))
+                    .append(",\"dependencies\":").append(array(dependencies))
+                    .append(",\"options\":[");
+            firstPatch = false;
+            boolean firstOption = true;
+            for (OptionDeclaration d : spec.getOptions()) {
+                OptionValue def = d.getDefaultValue();
+                out.append(firstOption ? "" : ",")
+                        .append("{\"key\":").append(quote(d.getKey()))
+                        .append(",\"title\":").append(quote(text(d.getTitle())))
+                        .append(",\"description\":").append(quote(text(d.getDescription())))
+                        .append(",\"type\":").append(quote(d.getOptionType().name().toLowerCase(java.util.Locale.ROOT)))
+                        .append(",\"default\":").append(def == null ? "null" : quote(ReseamSdkKt.optionText(def)))
+                        .append(",\"required\":").append(d.getRequired())
+                        .append(",\"values\":").append(array(d.getValidValues()))
+                        .append(",\"allows_custom\":").append(d.getAllowsCustom())
+                        .append("}");
+                firstOption = false;
+            }
+            out.append("]}");
+        }
+        System.out.println(out.append("]}"));
+        return OK;
+    }
+
+    /** The typed values for every {@code --option ID KEY VALUE}, parsed by the bundle's own declaration. */
+    private static java.util.Map<String, java.util.Map<String, OptionValue>> options(
+            Args args, String apk, String bundle, Abi abi, Trust trust) throws Exception {
+        java.util.Map<String, java.util.Map<String, OptionValue>> parsed = new HashMap<>();
+        List<String> given = args.all("option");
+        if (given.isEmpty()) {
+            return parsed;
+        }
+        java.util.Map<String, PatchSpec> specs = new HashMap<>();
+        for (PatchMetadata meta : inspectBundle(apk, bundle, abi, trust).getPatches()) {
+            specs.put(meta.getSpec().getId(), meta.getSpec());
+        }
+        for (String triple : given) {
+            String[] part = triple.split("\u001f", 3);
+            PatchSpec spec = specs.get(part[0]);
+            if (spec == null) {
+                throw new InvalidOptionException("An option was given for a patch this bundle does not have: " + part[0]);
+            }
+            OptionDeclaration declaration = null;
+            for (OptionDeclaration d : spec.getOptions()) {
+                if (d.getKey().equals(part[1])) {
+                    declaration = d;
+                }
+            }
+            if (declaration == null) {
+                throw new InvalidOptionException("The patch '" + spec.getName() + "' has no option '" + part[1] + "'.");
+            }
+            try {
+                parsed.computeIfAbsent(part[0], k -> new HashMap<>()).put(part[1], ReseamSdkKt.parseOption(declaration, part[2]));
+            } catch (Exception e) {
+                throw new InvalidOptionException(
+                        "The option '" + declaration.getTitle() + "' of the patch '" + spec.getName()
+                                + "' does not accept \"" + part[2] + "\" (" + e.getClass().getSimpleName() + ").");
+            }
+        }
+        return parsed;
+    }
+
+    private static String text(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String array(List<String> items) {
+        if (items == null) {
+            return "[]";
+        }
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            out.append(i == 0 ? "" : ",").append(quote(items.get(i)));
+        }
+        return out.append("]").toString();
+    }
+
     // -------------------------------------------------------------------- json
 
     private static String result(boolean ok, String message, List<String> failed) {
+        return result(ok, message, failed, false);
+    }
+
+    private static String result(boolean ok, String message, List<String> failed, boolean invalidOption) {
         StringBuilder out = new StringBuilder("{\"event\":\"result\",\"ok\":").append(ok)
-                .append(",\"message\":").append(quote(message)).append(",\"failed\":[");
+                .append(",\"message\":").append(quote(message))
+                .append(",\"invalid_option\":").append(invalidOption).append(",\"failed\":[");
         for (int i = 0; i < failed.size(); i++) {
             out.append(i == 0 ? "" : ",").append(quote(failed.get(i)));
         }
@@ -297,6 +456,13 @@ public final class Main {
                 boolean isFlag = name.equals("ignore-versions") || name.equals("leave-out-failed");
                 if (isFlag) {
                     parsed.values.computeIfAbsent(name, k -> new ArrayList<>()).add("true");
+                } else if (name.equals("option")) {
+                    if (i + 3 >= argv.length) {
+                        throw new UsageException("--option needs a patch id, a key and a value");
+                    }
+                    parsed.values.computeIfAbsent(name, k -> new ArrayList<>())
+                            .add(argv[i + 1] + "\u001f" + argv[i + 2] + "\u001f" + argv[i + 3]);
+                    i += 3;
                 } else {
                     if (i + 1 >= argv.length) {
                         throw new UsageException("--" + name + " needs a value");

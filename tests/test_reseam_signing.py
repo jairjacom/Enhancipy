@@ -104,10 +104,9 @@ class TestKeyTheEngineReceives(_Base):
         cfg = PatchExecutionConfig(
             source_name="Anddea", app_name="A", app_version="1.0", pkg_name="com.test.app",
             input_apk_path=self.ws / "in.apk", output_apk_path=self.ws / "out.apk", cli_jar=None,
-            patches_file=self.ws / "b.reseam", enabled_patches=set(), patch_options=[],
+            patches_file=self.ws / "b.reseam", enabled_patches={"x"}, patch_options=[],
         )
         with mock.patch("src.patcher.assets_mgr.trust.pinned", return_value="aa" * 32), \
-             mock.patch("src.patcher.reseam.default_patch_ids", return_value=["x"]), \
              mock.patch("src.patcher.get_runtime"), \
              mock.patch.object(PatcherEngine, "_calculate_heap_and_gc", return_value=(1024, "G1", [])), \
              mock.patch("src.patcher.run_reseam_patch", return_value=(True, "ok")) as run:

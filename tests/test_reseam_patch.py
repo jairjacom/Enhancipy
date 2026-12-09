@@ -311,15 +311,17 @@ class TestPatcherEngineDispatch(PatchCase):
             self.addCleanup(target.stop)
         self.install_tool("keytool", KEYTOOL_STUB)
         os.environ.pop("STUB_KEYTOOL_FAIL", None)
+        self.options = []
+
 
     def cfg(self):
         return self.patcher.PatchExecutionConfig(
             source_name="Anddea", app_name="YouTube", app_version="21.45.90", pkg_name="com.yt",
             input_apk_path=self.apk, output_apk_path=self.out, cli_jar=None,
-            patches_file=self.bundle_path, enabled_patches=set(), patch_options=[],
+            patches_file=self.bundle_path, enabled_patches={"yt.one"}, patch_options=self.options,
         )
 
-    def test_a_reseam_bundle_is_patched_with_its_default_ids_and_the_trusted_key(self):
+    def test_a_reseam_bundle_is_patched_with_the_selected_ids_and_the_trusted_key(self):
         self.script(result(True, "1 patches applied"), writes_output=True)
         ok, message = self.engine.run_patch(self.cfg(), self.logs.append, lambda f, m: self.progress.append((f, m)))
         self.assertTrue(ok, message)
@@ -329,6 +331,34 @@ class TestPatcherEngineDispatch(PatchCase):
         self.assertEqual(args[args.index("--abi") + 1], "arm64-v8a")
         self.assertEqual(args[args.index("--apk") + 1], str(self.apk))
         self.assertTrue((self.td / "ws" / "reseam_engine_key.p12").exists())
+        self.assertNotIn("--option", args)  # nothing changed from the defaults: nothing is sent
+
+    def test_changed_options_are_sent_per_patch_in_the_text_form_the_launcher_parses(self):
+        self.script(result(True), writes_output=True)
+        self.options = [
+            {"patchName": "yt.one", "key": "flag", "type": "Boolean", "default": True, "value": False},
+            {"patchName": "yt.one", "key": "size", "type": "Number", "default": 3, "value": 7},
+            {"patchName": "yt.one", "key": "kept", "type": "String", "default": "a", "value": "a"},
+            {"patchName": "yt.one", "key": "tags", "type": "List", "default": "x", "value": "x, y ,z"},
+            {"patchName": "yt.off", "key": "other", "type": "String", "default": "", "value": "ignored"},
+        ]
+        ok, message = self.engine.run_patch(self.cfg())
+        self.assertTrue(ok, message)
+        args = self.launcher_args()
+        sent = {(args[i + 1], args[i + 2]): args[i + 3] for i, a in enumerate(args) if a == "--option"}
+        self.assertEqual(
+            sent, {("yt.one", "flag"): "false", ("yt.one", "size"): "7", ("yt.one", "tags"): "x,y,z"}
+        )
+
+    def test_an_option_value_the_bundle_rejects_is_shown_as_the_launcher_said_it(self):
+        self.script(
+            event(event="result", ok=False, invalid_option=True, failed=[],
+                  message="The option 'Size' of the patch 'One' does not accept \"x\" (NotAnInteger)."),
+            exit_code=int(LauncherExit.USAGE),
+        )
+        ok, message = self.engine.run_patch(self.cfg())
+        self.assertFalse(ok)
+        self.assertEqual(message, "The option 'Size' of the patch 'One' does not accept \"x\" (NotAnInteger).")
 
     def test_heap_follows_the_existing_calculation(self):
         self.script(result(True), writes_output=True)

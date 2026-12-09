@@ -14,7 +14,6 @@ from textual.screen import Screen
 from src.config import config
 from src.environment import env
 from src.sources import sources_mgr
-from src.reseam import ENGINE_RESEAM
 from src.hangdump import default_paths, install_state_dump
 from src.theme import THEME_MAP, css_variables, get_current_theme, palette
 from src.tui.scrollbar import LineScrollBarRender
@@ -158,17 +157,12 @@ class EnhancifyApp(App):
         self.push_screen("main_menu_screen")
 
     def open_patch_selection(self) -> None:
-        """Next step after the app file is ready.
+        """Next step after the app file is ready: choose patches.
 
-        Reseam patches are chosen by id in a later step; until then the bundle's
-        defaults are applied, so go straight to patching. The patch list screen
-        is never mounted for them: switching away from a screen that is still
-        mounting blocks this app's message loop (nothing reacts to input again).
+        Reseam apps load their patch list from the launcher after the screen mounts, in a worker;
+        the screen never navigates while mounting (skill enhancipy-tui-screen-flow).
         """
-        if self.selected_app.get("engine") == ENGINE_RESEAM:
-            self.push_screen("patch_progress_screen")
-        else:
-            self.push_screen("patch_select_screen")
+        self.push_screen("patch_select_screen")
 
     def action_focus_next_widget(self) -> None:
         """Move focus forward, mirroring Tab. Only fires when the focused

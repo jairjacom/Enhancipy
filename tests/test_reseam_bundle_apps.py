@@ -75,36 +75,5 @@ class TestBundleApps(unittest.TestCase):
         )
 
 
-class TestDefaultPatchIds(unittest.TestCase):
-    """'The bundle's default patches' for one app: enabled by default and applicable to it."""
-
-    BODY = (
-        '[[patches]]\nid = "yt.one"\nenabled_by_default = true\ncompatibility = {kind = "packages", packages = '
-        '[{package = "com.yt", versions = ["1.0"]}]}\n'
-        '[[patches]]\nid = "yt.optional"\nenabled_by_default = false\ncompatibility = {kind = "packages", packages = '
-        '[{package = "com.yt", versions = ["1.0"]}]}\n'
-        '[[patches]]\nid = "music.one"\nenabled_by_default = true\ncompatibility = {kind = "packages", packages = '
-        '[{package = "com.music", versions = ["1.0"]}]}\n'
-        '[[patches]]\nid = "any.default"\nenabled_by_default = true\ncompatibility = {kind = "universal"}\n'
-        '[[patches]]\nid = "any.optional"\nenabled_by_default = false\ncompatibility = {kind = "universal"}\n'
-        '[[patches]]\nid = "yt.hidden"\nhidden = true\nenabled_by_default = true\ncompatibility = {kind = "packages", '
-        'packages = [{package = "com.yt", versions = ["1.0"]}]}\n'
-    )
-
-    def setUp(self):
-        self._td = tempfile.TemporaryDirectory()
-        self.addCleanup(self._td.cleanup)
-        self.path = bundle(Path(self._td.name), self.BODY)
-
-    def test_defaults_for_an_app_are_its_own_plus_universal_defaults_in_bundle_order(self):
-        self.assertEqual(reseam.default_patch_ids(self.path, "com.yt"), ["yt.one", "any.default"])
-
-    def test_another_app_gets_only_its_own_defaults(self):
-        self.assertEqual(reseam.default_patch_ids(self.path, "com.music"), ["music.one", "any.default"])
-
-    def test_an_app_the_bundle_does_not_patch_still_gets_universal_defaults(self):
-        self.assertEqual(reseam.default_patch_ids(self.path, "com.other"), ["any.default"])
-
-
 if __name__ == "__main__":
     unittest.main()

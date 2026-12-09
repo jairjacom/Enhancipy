@@ -1,9 +1,8 @@
 """
-Reseam apps skip the patch list. They used to get there by mounting
-PatchSelectScreen and switching away from it inside on_mount; the switch waited
-for a screen that was still mounting and blocked the app's message loop, so after
-"Patching completed" no key or tap did anything. The app must open the progress
-screen directly and stay responsive.
+Every engine opens the patch list. For a Reseam app the list is filled from the launcher in a
+worker after the screen mounts; the screen must never navigate from on_mount (the switch waits
+for a screen that is still mounting and blocks the app's message loop, so no key or tap does
+anything afterwards). The app must stay responsive on that screen.
 """
 
 from __future__ import annotations
@@ -42,10 +41,10 @@ async def _wait_for(pilot, predicate, attempts: int = 60, delay: float = 0.05) -
 
 
 class TestReseamPatchFlow(unittest.TestCase):
-    def test_reseam_app_goes_straight_to_progress_and_dialog_dismisses(self):
+    def test_reseam_app_opens_patch_list_and_dialog_dismisses(self):
         async def scenario():
             with (
-                patch.object(PatchProgressScreen, "start_patching_process", lambda self: None),
+                patch.object(PatchSelectScreen, "load_patches", lambda self: None),
                 patch.object(env, "check_network", return_value=(True, True, "Online")),
                 patch.object(env, "check_privileges", return_value=(False, False, "No")),
             ):
@@ -57,9 +56,8 @@ class TestReseamPatchFlow(unittest.TestCase):
                     app.selected_app = {"appName": "App", "version": "1", "pkgName": "p", "engine": ENGINE_RESEAM}
                     app.open_patch_selection()
                     self.assertTrue(
-                        await _wait_for(pilot, lambda: isinstance(app.screen, PatchProgressScreen))
+                        await _wait_for(pilot, lambda: isinstance(app.screen, PatchSelectScreen))
                     )
-                    self.assertFalse(any(isinstance(s, PatchSelectScreen) for s in app.screen_stack))
 
                     app.push_screen(MessageDialog("Success", "done"))
                     self.assertTrue(
@@ -67,7 +65,7 @@ class TestReseamPatchFlow(unittest.TestCase):
                     )
                     await pilot.click("#btn-ok")
                     self.assertTrue(
-                        await _wait_for(pilot, lambda: isinstance(app.screen, PatchProgressScreen)),
+                        await _wait_for(pilot, lambda: isinstance(app.screen, PatchSelectScreen)),
                         "OK did not dismiss the dialog: the app stopped processing input",
                     )
 
@@ -108,7 +106,7 @@ class TestRealEntryPoints(unittest.TestCase):
         from src.tui.screens.app_select import AppSelectScreen
         from src.tui.screens.version_select import VersionSelectScreen
 
-        want = PatchProgressScreen if engine == ENGINE_RESEAM else PatchSelectScreen
+        want = PatchSelectScreen
 
         async def scenario():
             with (
