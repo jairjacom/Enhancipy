@@ -95,7 +95,7 @@ public final class Main {
         int code;
         try {
             if (args.length == 0) {
-                throw new UsageException("usage: Main health | patch ...");
+                throw new UsageException("usage: Main health | inspect ... | patch ...");
             }
             Args parsed = Args.parse(args, 1);
             switch (args[0]) {

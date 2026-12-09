@@ -36,9 +36,9 @@ SOURCE = "TestReseamSource"
 PKG = "com.yt"
 
 
-def option(key, kind="string", default="", values=()):
+def option(key, kind="string", default="", values=(), required=False, allows_custom=True):
     return dict(key=key, title=key.title(), description=f"{key} help", type=kind, default=default,
-                required=False, values=list(values), allows_custom=True)
+                required=required, values=list(values), allows_custom=allows_custom)
 
 
 def patch(pid, name, description="", default=False, hidden=False, incompatible="", deps=(), versions=(), options=()):
@@ -50,7 +50,8 @@ def patch(pid, name, description="", default=False, hidden=False, incompatible="
 PATCHES = [
     patch("yt.ads", "Hide ads", "Removes ads", default=True, deps=["dep.settings"],
           options=[option("count", "int", "3"), option("scale", "float", "1.5"), option("flag", "bool", "true"),
-                   option("title"), option("tags", "string_list", "a", values=["a", "b", "c"])]),
+                   option("title", required=True),
+                   option("tags", "string_list", "a", values=["a", "b", "c"], allows_custom=False)]),
     patch("yt.theme", "Theme", "Dark [beta] theme"),
     patch("dep.settings", "Settings", hidden=True, default=True, deps=["dep.base"]),
     patch("dep.base", "Base", hidden=True),
@@ -93,6 +94,13 @@ class TestOptionTypes(unittest.TestCase):
     def test_a_list_option_offers_the_bundles_values_as_choices(self):
         tags = next(e for e in self.entries() if e["key"] == "tags")
         self.assertEqual(tags["choices"], ["a", "b", "c"])
+
+    def test_a_list_that_allows_custom_values_is_free_text_not_a_fixed_checklist(self):
+        patch_with_list = InspectedPatch(
+            "x", "X", "", False, False, "", [], [],
+            [PatchOption("k", "K", "", "string_list", "a", values=["a", "b"], allows_custom=True)],
+        )
+        self.assertEqual(reseam_patch.option_entries(patch_with_list)[0]["choices"], [])
 
     def test_only_changed_values_of_enabled_patches_are_sent(self):
         entries = self.entries()
@@ -332,6 +340,24 @@ class TestPatchScreen(RuntimeCase):
             self.assertEqual({o["key"]: o["type"] for o in options},
                              {"count": "Number", "scale": "Float", "flag": "Boolean", "title": "String", "tags": "List"})
             self.assertEqual({o["patchLabel"] for o in options}, {"Hide ads"})
+
+        self.open_screen(scenario)
+
+    def test_a_required_option_left_empty_stops_start_patching_and_is_named(self):
+        async def scenario(app, pilot):
+            screen = await self.loaded(app, pilot)
+            screen.action_next()
+            self.assertTrue(await _wait_for(pilot, lambda: isinstance(app.screen, OptionsEditScreen)))
+            options_screen = app.screen
+            options_screen.action_start_patching()
+            self.assertTrue(await _wait_for(pilot, lambda: isinstance(app.screen, MessageDialog)))
+            self.assertNotIn("configured_options", app.selected_app)
+            await pilot.click("#btn-ok")
+            self.assertTrue(await _wait_for(pilot, lambda: app.screen is options_screen))
+            next(o for o in options_screen.options_list if o["key"] == "title")["value"] = "My title"
+            with mock.patch.object(app, "push_screen") as push:
+                options_screen.action_start_patching()
+            push.assert_called_once_with("patch_progress_screen")
 
         self.open_screen(scenario)
 

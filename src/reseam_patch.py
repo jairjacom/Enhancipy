@@ -457,12 +457,16 @@ def typed_default(opt: PatchOption):
     return text
 
 
+# Launcher option type -> the type name the options screen uses (text types default to "String").
+_UI_TYPES = {"bool": "Boolean", "int": "Number", "float": "Float", "string_list": "List"}
+_LAUNCHER_TYPES = {ui: launcher for launcher, ui in _UI_TYPES.items()}
+
+
 def option_entries(patch: InspectedPatch) -> List[Dict]:
     """The options of one patch in the shape the options screen edits.
 
     ``patchName`` carries the patch id (the key selections are stored by) and ``patchLabel`` its name.
     """
-    ui_type = {"bool": "Boolean", "int": "Number", "float": "Float", "string_list": "List"}
     entries = []
     for opt in patch.options:
         default = typed_default(opt)
@@ -472,25 +476,26 @@ def option_entries(patch: InspectedPatch) -> List[Dict]:
             "key": opt.key,
             "title": opt.title,
             "description": opt.description,
-            "type": ui_type.get(opt.type, "String"),
+            "type": _UI_TYPES.get(opt.type, "String"),
+            "required": opt.required,
             "default": default,
             "value": default,
-            # A fixed set of text values is a menu; a list option's set is a checklist.
+            # A fixed set of text values is a menu; a list option's fixed set is a checklist.
+            # A bundle that allows custom values gets free text instead.
             "values": {v: v for v in opt.values} if opt.type != "string_list" and opt.values and not opt.allows_custom else {},
-            "choices": opt.values if opt.type == "string_list" else [],
+            "choices": opt.values if opt.type == "string_list" and not opt.allows_custom else [],
         })
     return entries
 
 
 def job_options(entries: Sequence[Dict], enabled: Sequence[str]) -> Dict[str, Dict[str, str]]:
     """Option values to send for the enabled patches: only those the user changed from the default."""
-    kinds = {"Boolean": "bool", "Number": "int", "Float": "float", "List": "string_list"}
     out: Dict[str, Dict[str, str]] = {}
     chosen = set(enabled)
     for entry in entries:
         value = entry.get("value")
         if entry.get("patchName") not in chosen or value is None or value == entry.get("default"):
             continue
-        text = option_text(kinds.get(entry.get("type"), "string"), value)
+        text = option_text(_LAUNCHER_TYPES.get(entry.get("type"), "string"), value)
         out.setdefault(entry["patchName"], {})[entry["key"]] = text
     return out

@@ -114,7 +114,7 @@ class OptionsEditScreen(BaseScreen):
                     "value": opt.get("value", opt.get("default")),
                     "values": opt.get("values") or {},
                 }
-                entry.update({k: opt[k] for k in ("patchLabel", "choices") if k in opt})  # Reseam extras
+                entry.update({k: opt[k] for k in ("patchLabel", "choices", "required") if k in opt})  # Reseam extras
                 filtered.append(entry)
 
         self.options_list = filtered
@@ -229,7 +229,7 @@ class OptionsEditScreen(BaseScreen):
                 handle_list,
             )
         # StringArray options (list default) keep the free-text InputDialog below.
-        elif (items := comma_list_items(opt)):
+        elif "choices" not in opt and (items := comma_list_items(opt)):  # not for Reseam entries: they declare their own types
             cur = opt["value"]
             selected = (
                 [t for t in _tokens(cur) if t]
@@ -291,6 +291,14 @@ class OptionsEditScreen(BaseScreen):
         """Save selections and launch patch progress screen."""
         app_info = getattr(self.app, "selected_app", {})
         self._persist()
+        missing = [
+            f"{o['title']} ({o.get('patchLabel', o['patchName'])})"
+            for o in self.options_list
+            if app_info.get("engine") == ENGINE_RESEAM and o.get("required") and o["value"] in (None, "")
+        ]
+        if missing:
+            self.app.push_screen(MessageDialog("Option needed", "Fill in before patching: " + ", ".join(missing)))
+            return
 
         self.app.selected_app["configured_options"] = self.options_list
         self.app.push_screen("patch_progress_screen")

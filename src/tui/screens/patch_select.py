@@ -330,7 +330,7 @@ class PatchSelectScreen(BaseScreen):
 
     def _inspect_failed(self, message: str) -> None:
         self._set_status("Could not read the patch bundle.")
-        self.app.push_screen(MessageDialog("Patches unavailable", message))
+        self.app.push_screen(MessageDialog("Patches unavailable", escape(message)))
 
     @staticmethod
     def _reseam_description(patch: InspectedPatch, index: Dict[str, InspectedPatch]) -> str:
@@ -477,9 +477,12 @@ class PatchSelectScreen(BaseScreen):
     def on_patch_long_pressed(self, event: PatchLongPressed) -> None:
         """Long-press on a patch row → small centred description dialog."""
         desc = self.patch_descriptions.get(event.patch_name, "No description available.")
+        title = self.patch_labels.get(event.patch_name, event.patch_name)
+        if self.reseam:
+            desc, title = escape(desc), escape(title)  # a bundle's text may contain square brackets
         self.app.push_screen(
             PatchDescriptionDialog(
-                self.patch_labels.get(event.patch_name, event.patch_name),
+                title,
                 desc,
                 recommended=event.recommended,
             )

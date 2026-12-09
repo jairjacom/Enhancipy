@@ -21,7 +21,7 @@ from src.config import config
 from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult, app_installer, rish_export_name
 from src.patcher import PatchExecutionConfig, input_apk_for, patcher_engine
-from src.reseam import ENGINE_RESEAM
+from src.reseam import ENGINE_RESEAM, latest_bundle
 from src.sources import sources_mgr
 from src.theme import palette
 from src.tui.screens.base import BaseScreen
@@ -110,10 +110,11 @@ class PatchProgressScreen(BaseScreen):
         # The app list says which engine this app came from; never mix formats by file age
         # (a source can hold both a .mpp and a .reseam after switching channels).
         want_reseam = app_info.get("engine") == ENGINE_RESEAM
-        patch_bins = [
-            p for p in patch_files
-            if p.suffix.lower() in ([".reseam"] if want_reseam else [".jar", ".rvp", ".mpp"])
-        ]
+        if want_reseam:
+            newest = latest_bundle(src_dir)
+            patch_bins = [newest] if newest else []
+        else:
+            patch_bins = [p for p in patch_files if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
 
         # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
         if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jars):
