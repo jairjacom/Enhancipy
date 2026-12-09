@@ -19,7 +19,7 @@ from src.config import config
 from src.deps import DependencyBootstrap
 from src.environment import env
 from src.features import ActiveKeystore, KeystoreManager
-from src.patcher import KeystoreSetupError, resolve_reseam_identity
+from src.patcher import engine_can_use
 from src.utils import rish_environ, run_command, run_rish
 
 
@@ -275,21 +275,17 @@ class AppInstaller:
     def _final_signer(self, reseam: bool) -> Tuple[Optional[ActiveKeystore], str]:
         """The keystore to re-sign the patched APK with, or (None, reason) on failure.
 
-        (None, "") means the APK already carries the right signature.
-        A Reseam build always belongs to the user's keystore (custom, else
-        revancify.keystore), unless the engine already signed with it. Classic
-        builds are re-signed only for a custom keystore: the CLI signs with
-        revancify.keystore itself otherwise.
+        (None, "") means the APK keeps the signature its patcher gave it:
+        revancify.keystore for CLI builds, the engine key for Reseam builds.
+        Only a custom keystore is re-signed with, except that the Reseam engine
+        already used it when it can sign with that keystore directly.
         """
-        if reseam:
-            try:
-                identity = resolve_reseam_identity(self.workspace_dir, self.storage_dir)
-            except KeystoreSetupError as e:
-                return None, str(e)
-            return (None, "") if identity.engine_signs_directly else (identity.keystore, "")
-        if config.is_on("Use_CUSTOM_KEYSTORE"):
-            return self.keystores.resolve_active_keystore()
-        return None, ""
+        if not config.is_on("Use_CUSTOM_KEYSTORE"):
+            return None, ""
+        active, reason = self.keystores.resolve_active_keystore()
+        if active is not None and reseam and engine_can_use(active):
+            return None, ""
+        return active, reason
 
     def install_or_export(
         self,

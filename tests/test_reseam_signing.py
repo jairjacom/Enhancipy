@@ -1,11 +1,11 @@
 """
 Whose signature a Reseam build carries (ticket 05).
 
-Rule under test: the signing identity is the user's keystore (custom, else
-revancify.keystore). A single-entry EC P-256 PKCS#12 with matching passwords is
-handed to the engine and no final re-sign happens; every other keystore leaves
-the engine on its own key and the installer re-signs with the user's keystore.
-Classic (CLI) builds keep their old behavior.
+Rule under test: with "Use Custom Keystore" off the engine always signs with its
+own persistent EC key and nothing re-signs (as CLI builds keep revancify.keystore).
+With it on, the user's keystore wins: a single-entry EC P-256 PKCS#12 with
+matching passwords is given to the engine directly and the final re-sign is
+skipped; every other custom keystore is re-signed by the installer.
 
 Keystores are real, made with keytool, because the EC/RSA detection reads
 keytool's own output.
@@ -22,11 +22,11 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from src.config import config
+from src.features import KeystoreManager
 from src.installer import AppInstaller
-from src.patcher import KeystoreSetupError, REVANCIFY_KEYSTORE, resolve_reseam_identity
+from src.patcher import PatchExecutionConfig, PatcherEngine, engine_can_use
+from src.reseam_patch import ENGINE_KEY_FILE
 
-REPO = Path(__file__).resolve().parent.parent
-BC_JAR = next((REPO / "utils").glob("bcprov*.jar"))
 NEED_KEYTOOL = unittest.skipUnless(shutil.which("keytool"), "keytool required")
 
 PASSWORD = "secret123"
@@ -36,9 +36,8 @@ def _make_p12(path: Path, alias: str, keyalg: str, *, key_password: str = PASSWO
     cmd = [
         "keytool", "-genkeypair", "-keystore", str(path), "-storetype", "PKCS12", "-alias", alias,
         "-keyalg", keyalg, "-validity", "1", "-storepass", PASSWORD, "-keypass", key_password,
-        "-dname", "CN=test",
+        "-dname", "CN=test", "-keysize", "256" if keyalg == "EC" else "2048",
     ]
-    cmd += ["-keysize", "256"] if keyalg == "EC" else ["-keysize", "2048"]
     subprocess.run(cmd, check=True, capture_output=True, timeout=60)
 
 
@@ -47,12 +46,14 @@ class _Base(unittest.TestCase):
         self._tmp = TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.ws = Path(self._tmp.name)
-        self.storage = self.ws / "storage"
-        self.storage.mkdir()
-        (self.ws / "utils").mkdir()
-        shutil.copy(BC_JAR, self.ws / "utils" / BC_JAR.name)
+        (self.ws / "storage").mkdir()
         (self.ws / "keystore").mkdir()
         self.addCleanup(config.set, "Use_CUSTOM_KEYSTORE", "off")
+
+    def make_p12(self, name: str, alias: str, keyalg: str, **kw) -> Path:
+        p = self.ws / name
+        _make_p12(p, alias, keyalg, **kw)
+        return p
 
     def use_custom(self, p12: Path, alias: str, *, key_password: str = PASSWORD) -> None:
         shutil.copy(p12, self.ws / "keystore" / p12.name)
@@ -66,50 +67,69 @@ class _Base(unittest.TestCase):
 
 
 @NEED_KEYTOOL
-class TestResolveReseamIdentity(_Base):
-    def make(self, name: str, alias: str, keyalg: str, **kw) -> Path:
-        p = self.ws / name
-        _make_p12(p, alias, keyalg, **kw)
-        return p
+class TestEngineCanUse(_Base):
+    def active(self, p12: Path, alias: str, *, key_password: str = PASSWORD):
+        self.use_custom(p12, alias, key_password=key_password)
+        active, reason = KeystoreManager(self.ws).resolve_active_keystore()
+        self.assertIsNotNone(active, reason)
+        return active
 
-    def test_default_keystore_is_revancify_and_engine_does_not_sign_with_it(self):
-        config.set("Use_CUSTOM_KEYSTORE", "off")
-        ident = resolve_reseam_identity(self.ws, self.storage)
-        self.assertEqual(ident.keystore.path, self.storage / REVANCIFY_KEYSTORE)
-        self.assertEqual(ident.keystore.keystore_type, "BKS")
-        self.assertFalse(ident.engine_signs_directly)
+    def test_ec_p256_single_entry_qualifies(self):
+        self.assertTrue(engine_can_use(self.active(self.make_p12("ec.p12", "mine", "EC"), "mine")))
 
-    def test_custom_ec_p256_is_given_to_the_engine(self):
-        self.use_custom(self.make("ec.p12", "mine", "EC"), "mine")
-        ident = resolve_reseam_identity(self.ws, self.storage)
-        self.assertTrue(ident.engine_signs_directly)
-        self.assertEqual(ident.keystore.path, self.ws / "keystore" / "ec.p12")
+    def test_rsa_does_not(self):
+        self.assertFalse(engine_can_use(self.active(self.make_p12("rsa.p12", "mine", "RSA"), "mine")))
 
-    def test_custom_rsa_is_resigned_not_given_to_the_engine(self):
-        self.use_custom(self.make("rsa.p12", "mine", "RSA"), "mine")
-        self.assertFalse(resolve_reseam_identity(self.ws, self.storage).engine_signs_directly)
-
-    def test_custom_ec_with_separate_key_password_is_resigned(self):
+    def test_separate_key_password_does_not(self):
         # The engine takes one password for store and key.
-        p12 = self.make("ec2.p12", "mine", "EC", key_password="other123")
-        self.use_custom(p12, "mine", key_password="other123")
-        self.assertFalse(resolve_reseam_identity(self.ws, self.storage).engine_signs_directly)
+        p12 = self.make_p12("ec2.p12", "mine", "EC", key_password="other123")
+        self.assertFalse(engine_can_use(self.active(p12, "mine", key_password="other123")))
 
-    def test_custom_ec_with_two_entries_is_resigned(self):
-        p12 = self.make("ec3.p12", "first", "EC")
+    def test_two_entries_do_not(self):
+        p12 = self.make_p12("ec3.p12", "first", "EC")
         subprocess.run(
             ["keytool", "-genkeypair", "-keystore", str(p12), "-storetype", "PKCS12", "-alias", "second",
              "-keyalg", "EC", "-keysize", "256", "-validity", "1", "-storepass", PASSWORD,
              "-keypass", PASSWORD, "-dname", "CN=two"],
             check=True, capture_output=True, timeout=60,
         )
-        self.use_custom(p12, "first")
-        self.assertFalse(resolve_reseam_identity(self.ws, self.storage).engine_signs_directly)
+        self.assertFalse(engine_can_use(self.active(p12, "first")))
 
-    def test_custom_on_without_a_usable_keystore_is_refused(self):
-        config.set("Use_CUSTOM_KEYSTORE", "on")
-        with self.assertRaises(KeystoreSetupError):
-            resolve_reseam_identity(self.ws, self.storage)
+
+@NEED_KEYTOOL
+class TestKeyTheEngineReceives(_Base):
+    def run_reseam(self) -> Path:
+        """Run the Reseam branch with the launcher stubbed out; return the p12 the engine was given."""
+        engine = PatcherEngine(workspace_dir=self.ws)
+        cfg = PatchExecutionConfig(
+            source_name="Anddea", app_name="A", app_version="1.0", pkg_name="com.test.app",
+            input_apk_path=self.ws / "in.apk", output_apk_path=self.ws / "out.apk", cli_jar=None,
+            patches_file=self.ws / "b.reseam", enabled_patches=set(), patch_options=[],
+        )
+        with mock.patch("src.patcher.assets_mgr.trust.pinned", return_value="aa" * 32), \
+             mock.patch("src.patcher.reseam.default_patch_ids", return_value=["x"]), \
+             mock.patch("src.patcher.get_runtime"), \
+             mock.patch.object(PatcherEngine, "_calculate_heap_and_gc", return_value=(1024, "G1", [])), \
+             mock.patch("src.patcher.run_reseam_patch", return_value=(True, "ok")) as run:
+            ok, _ = engine.run_patch(cfg)
+        self.assertTrue(ok)
+        return run.call_args[0][1].signing_p12
+
+    def test_custom_off_uses_the_persistent_engine_key_and_reuses_it(self):
+        config.set("Use_CUSTOM_KEYSTORE", "off")
+        first = self.run_reseam()
+        self.assertEqual(first, self.ws / ENGINE_KEY_FILE)
+        before = first.read_bytes()
+        self.assertEqual(self.run_reseam(), first)
+        self.assertEqual(first.read_bytes(), before)
+
+    def test_custom_ec_goes_to_the_engine_directly(self):
+        self.use_custom(self.make_p12("ec.p12", "mine", "EC"), "mine")
+        self.assertEqual(self.run_reseam(), self.ws / "keystore" / "ec.p12")
+
+    def test_custom_rsa_leaves_the_engine_on_its_own_key(self):
+        self.use_custom(self.make_p12("rsa.p12", "mine", "RSA"), "mine")
+        self.assertEqual(self.run_reseam(), self.ws / ENGINE_KEY_FILE)
 
 
 @NEED_KEYTOOL
@@ -127,47 +147,43 @@ class TestInstallerFinalSigner(_Base):
              mock.patch("src.installer.run_command", return_value=(0, "Install succeeded.", "")), \
              mock.patch("src.installer.run_rish"), \
              mock.patch.object(AppInstaller, "run_dex_optimization", return_value=(True, "ok")):
-            self.installer.install_or_export(
+            self.last = self.installer.install_or_export(
                 self.apk, "A", "com.test.app", "1.0", "S",
                 has_root=has_root, has_rish=not has_root, reseam=reseam)
         return sign, realign
 
-    def test_reseam_with_default_keystore_resigns_with_revancify(self):
+    def test_custom_off_never_resigns_reseam_or_classic(self):
         config.set("Use_CUSTOM_KEYSTORE", "off")
-        sign, realign = self.install(reseam=True)
-        sign.assert_called_once()
-        self.assertEqual(sign.call_args[0][1].path, self.storage / REVANCIFY_KEYSTORE)
-        realign.assert_called_once()
+        for reseam in (True, False):
+            with self.subTest(reseam=reseam):
+                sign, realign = self.install(reseam=reseam)
+                sign.assert_not_called()
+                realign.assert_not_called()
 
-    def test_reseam_with_custom_rsa_resigns_with_it(self):
-        p12 = self.ws / "rsa.p12"
-        _make_p12(p12, "mine", "RSA")
-        self.use_custom(p12, "mine")
+    def test_custom_rsa_resigns_reseam_and_classic(self):
+        self.use_custom(self.make_p12("rsa.p12", "mine", "RSA"), "mine")
+        for reseam in (True, False):
+            with self.subTest(reseam=reseam):
+                sign, _ = self.install(reseam=reseam)
+                self.assertEqual(sign.call_args[0][1].path, self.ws / "keystore" / "rsa.p12")
+
+    def test_custom_ec_skips_resign_for_reseam_only(self):
+        self.use_custom(self.make_p12("ec.p12", "mine", "EC"), "mine")
         sign, _ = self.install(reseam=True)
-        self.assertEqual(sign.call_args[0][1].path, self.ws / "keystore" / "rsa.p12")
-
-    def test_reseam_with_custom_ec_skips_the_final_signing_step(self):
-        p12 = self.ws / "ec.p12"
-        _make_p12(p12, "mine", "EC")
-        self.use_custom(p12, "mine")
-        sign, realign = self.install(reseam=True)
         sign.assert_not_called()
-        realign.assert_not_called()
-
-    def test_classic_default_keystore_is_not_resigned(self):
-        config.set("Use_CUSTOM_KEYSTORE", "off")
-        sign, _ = self.install(reseam=False)
-        sign.assert_not_called()
-
-    def test_classic_custom_keystore_is_resigned(self):
-        p12 = self.ws / "ec.p12"
-        _make_p12(p12, "mine", "EC")
-        self.use_custom(p12, "mine")
+        # A CLI build is never signed by the engine, so it still needs the re-sign.
         sign, _ = self.install(reseam=False)
         sign.assert_called_once()
 
-    def test_root_mode_never_resigns_a_reseam_build(self):
-        config.set("Use_CUSTOM_KEYSTORE", "off")
+    def test_unusable_custom_keystore_fails_the_install(self):
+        config.set("Use_CUSTOM_KEYSTORE", "on")
+        sign, _ = self.install(reseam=True)
+        sign.assert_not_called()
+        self.assertFalse(self.last.ok)
+        self.assertIn("Signing failed", self.last.message)
+
+    def test_root_mode_never_resigns(self):
+        self.use_custom(self.make_p12("rsa.p12", "mine", "RSA"), "mine")
         (self.ws / "system").mkdir()
         (self.ws / "system" / "mount.sh").write_text("#!/bin/sh\nexit 0\n")
         sign, _ = self.install(reseam=True, has_root=True)
