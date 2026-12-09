@@ -582,7 +582,7 @@ class AppSelectScreen(BaseScreen):
             "extension": meta.extension,
             **({"engine": ENGINE_RESEAM} if getattr(self.release_info, "engine", "") == ENGINE_RESEAM else {}),
         }
-        self.app.push_screen("patch_select_screen")
+        self.app.open_patch_selection()
 
     def action_refresh(self) -> None:
         self.load_source_apps()

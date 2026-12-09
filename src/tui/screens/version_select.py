@@ -253,7 +253,7 @@ class VersionSelectScreen(BaseScreen):
         else:
             self.app.selected_app["version"] = selected_version.version
             self.app.selected_app["apk_path"] = raw_path
-            self.app.push_screen("patch_select_screen")
+            self.app.open_patch_selection()
 
     def _start_download(self, selected_version: ScrapedVersion) -> None:
         """Download APK / APKM from APKMirror, process antisplit, and proceed to patch screen."""
@@ -377,7 +377,7 @@ class VersionSelectScreen(BaseScreen):
 
         self.app.call_from_thread(apply_result)
         self.app.call_from_thread(modal.safe_dismiss)
-        self.app.call_from_thread(self.app.push_screen, "patch_select_screen")
+        self.app.call_from_thread(self.app.open_patch_selection)
 
     # --- Browser handoff (APKMirror blocks plain HTTP clients with a Cloudflare challenge) ---
 

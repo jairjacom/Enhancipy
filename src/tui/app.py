@@ -14,6 +14,7 @@ from textual.screen import Screen
 from src.config import config
 from src.environment import env
 from src.sources import sources_mgr
+from src.reseam import ENGINE_RESEAM
 from src.theme import THEME_MAP, css_variables, get_current_theme, palette
 from src.tui.scrollbar import LineScrollBarRender
 from src.tui.screens.app_select import AppSelectScreen
@@ -153,6 +154,19 @@ class EnhancifyApp(App):
         except Exception:
             pass
         self.push_screen("main_menu_screen")
+
+    def open_patch_selection(self) -> None:
+        """Next step after the app file is ready.
+
+        Reseam patches are chosen by id in a later step; until then the bundle's
+        defaults are applied, so go straight to patching. The patch list screen
+        is never mounted for them: switching away from a screen that is still
+        mounting blocks this app's message loop (nothing reacts to input again).
+        """
+        if self.selected_app.get("engine") == ENGINE_RESEAM:
+            self.push_screen("patch_progress_screen")
+        else:
+            self.push_screen("patch_select_screen")
 
     def action_focus_next_widget(self) -> None:
         """Move focus forward, mirroring Tab. Only fires when the focused
