@@ -98,8 +98,8 @@ class TestEngineCanUse(_Base):
 
 @NEED_KEYTOOL
 class TestKeyTheEngineReceives(_Base):
-    def run_reseam(self) -> Path:
-        """Run the Reseam branch with the launcher stubbed out; return the p12 the engine was given."""
+    def run_reseam_job(self):
+        """Run the Reseam branch with the launcher stubbed out; return the job the launcher was given."""
         engine = PatcherEngine(workspace_dir=self.ws)
         cfg = PatchExecutionConfig(
             source_name="Anddea", app_name="A", app_version="1.0", pkg_name="com.test.app",
@@ -112,7 +112,24 @@ class TestKeyTheEngineReceives(_Base):
              mock.patch("src.patcher.run_reseam_patch", return_value=(True, "ok")) as run:
             ok, _ = engine.run_patch(cfg)
         self.assertTrue(ok)
-        return run.call_args[0][1].signing_p12
+        return run.call_args[0][1]
+
+    def run_reseam(self) -> Path:
+        """Return the p12 the engine was given."""
+        return self.run_reseam_job().signing_p12
+
+    def test_version_and_failure_opt_ins_follow_their_own_settings(self):
+        for key in ("IGNORE_APP_VERSIONS", "LEAVE_OUT_FAILED_PATCHES"):
+            self.addCleanup(config.set, key, "off")
+        job = self.run_reseam_job()
+        self.assertEqual((job.ignore_versions, job.leave_out_failed), (False, False))
+        config.set("IGNORE_APP_VERSIONS", "on")
+        job = self.run_reseam_job()
+        self.assertEqual((job.ignore_versions, job.leave_out_failed), (True, False))
+        config.set("IGNORE_APP_VERSIONS", "off")
+        config.set("LEAVE_OUT_FAILED_PATCHES", "on")
+        job = self.run_reseam_job()
+        self.assertEqual((job.ignore_versions, job.leave_out_failed), (False, True))
 
     def test_custom_off_uses_the_persistent_engine_key_and_reuses_it(self):
         config.set("Use_CUSTOM_KEYSTORE", "off")

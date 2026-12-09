@@ -71,6 +71,9 @@ class TestInspection(unittest.TestCase):
     def test_defaults_skip_patches_that_do_not_fit_the_app_version(self):
         self.assertEqual(self.inspection().default_ids(), ["yt.ads"])
 
+    def test_ignoring_versions_also_preselects_defaults_for_other_versions_but_never_other_apps(self):
+        self.assertEqual(self.inspection().default_ids(ignore_versions=True), ["yt.ads", "yt.old"])
+
     def test_dependencies_are_found_through_other_dependencies_and_not_repeated(self):
         names = [p.id for p in self.inspection().pulled_in(["yt.ads", "yt.theme"])]
         self.assertEqual(sorted(names), ["dep.base", "dep.settings"])

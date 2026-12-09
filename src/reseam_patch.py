@@ -133,6 +133,9 @@ class _Run:
     done: int = 0
     applied: int = 0
     skipped: List[str] = field(default_factory=list)  # reason (or id) per skipped patch
+    skipped_ids: List[str] = field(default_factory=list)
+    applied_ids: List[str] = field(default_factory=list)
+    unsupported_option_ids: List[str] = field(default_factory=list)  # applied, but warned an option needs another version
     failed: Dict[str, str] = field(default_factory=dict)  # patch id -> reason
     result: Optional[dict] = None
     saw_out_of_memory: bool = False
@@ -179,15 +182,19 @@ def _handle(
             shown = f"Failed: {patch_id}" + (f" ({reason})" if reason else "")
         elif status == "skipped":
             state.skipped.append(reason or patch_id)
+            state.skipped_ids.append(patch_id)
             shown = f"Skipped: {patch_id}" + (f" ({reason})" if reason else "")
         else:
             state.applied += 1
+            state.applied_ids.append(patch_id)
             shown = f"Applied: {patch_id}"
         # The number of patches is not known up front, so the bar creeps from
         # 0.5 towards 0.8 instead of dividing by a total.
         progress = (0.5 + 0.3 * state.done / (state.done + 10), f"Patched {state.done}: {patch_id}")
     elif kind == "log":
         shown = f"{data.get('level', 'WARN')}: {patch_id}: {data.get('message', '')}"
+        if "not supported in this version" in str(data.get("message", "")) and patch_id not in state.unsupported_option_ids:
+            state.unsupported_option_ids.append(patch_id)
     elif kind == "info":
         shown = str(data.get("message", ""))
     elif kind == "result":
@@ -219,6 +226,34 @@ def _failure_message(code: int, state: _Run, heap_mb: str) -> str:
     if detail:
         parts.append(detail)
     return "\n".join(parts)
+
+
+def _id_list(ids: Sequence[str], limit: int = 4) -> str:
+    shown = ", ".join(ids[:limit])
+    return shown + (f" and {len(ids) - limit} more" if len(ids) > limit else "")
+
+
+def _success_message(job: PatchJob, state: _Run) -> str:
+    note = f" ({state.applied} applied, {len(state.skipped)} skipped)" if state.skipped else ""
+    message = f"Patching completed successfully!{note} Output: {job.output.name}"
+    selected = set(job.enabled_ids)
+    ran = len(selected & set(state.applied_ids))
+    if ran < len(selected):
+        message += f"\n{ran} of the {len(selected)} patches you selected were applied."
+        if ran * 2 < len(selected):
+            message += " Most of your selection did not run, so this build is missing features. Do not rely on it."
+    left_out = list(state.failed) or [str(i) for i in (state.result or {}).get("failed") or []]
+    if left_out:
+        message += f"\nLeft out because they failed: {_id_list(left_out)}"
+        message += "\nPatches that depend on a failed patch, or come after it, may not have run either."
+    if state.skipped_ids:
+        message += f"\nSkipped: {_id_list(state.skipped_ids)}"
+    if state.unsupported_option_ids:
+        message += (
+            f"\n{len(state.unsupported_option_ids)} applied patches have an option this app version does not "
+            f"support: {_id_list(state.unsupported_option_ids)}"
+        )
+    return message
 
 
 def run_patch(
@@ -283,8 +318,7 @@ def run_patch(
     if state.skipped and not state.applied:
         job.output.unlink(missing_ok=True)  # an unpatched copy must never be offered for install
         return False, f"No patch could be applied to this APK. {state.skipped[0]}"
-    note = f" ({state.applied} applied, {len(state.skipped)} skipped)" if state.skipped else ""
-    return True, f"Patching completed successfully!{note} Output: {job.output.name}"
+    return True, _success_message(job, state)
 
 
 # ------------------------------------------------------------------ inspect
@@ -333,8 +367,12 @@ class Inspection:
         """
         return [p for p in self.patches if not p.hidden and p.incompatible != "package"]
 
-    def default_ids(self) -> List[str]:
-        return [p.id for p in self.selectable() if p.default and not p.incompatible]
+    def default_ids(self, ignore_versions: bool = False) -> List[str]:
+        """The patches preselected for this app; version-mismatched ones only when versions are ignored."""
+        return [
+            p.id for p in self.selectable()
+            if p.default and (not p.incompatible or (ignore_versions and p.incompatible == "version"))
+        ]
 
     def pulled_in(self, selected: Sequence[str]) -> List[InspectedPatch]:
         """Patches the engine adds for ``selected``, directly or through other dependencies."""

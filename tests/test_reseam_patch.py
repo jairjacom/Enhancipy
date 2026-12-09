@@ -280,6 +280,42 @@ class TestSkippedPatches(PatchCase):
         self.assertIn("1 applied", message)
         self.assertIn("1 skipped", message)
 
+    def test_success_names_the_patches_that_were_skipped(self):
+        self.script(self.applied("a.one"), self.skipped("b.two"), result(True, "1 patches applied"), writes_output=True)
+        _, message = self.run_patch()
+        self.assertIn("b.two", message)
+
+    def test_left_out_failed_patches_are_named_on_a_successful_build(self):
+        self.script(
+            self.applied("a.one"),
+            event(event="patch_finished", id="b.broken", status="failed", reason="no match"),
+            result(True, "1 applied, 1 failed", failed=["b.broken"]), writes_output=True,
+        )
+        ok, message = self.run_patch(self.job(leave_out_failed=True))
+        self.assertTrue(ok)
+        self.assertIn("Left out because they failed: b.broken", message)
+
+    def test_a_build_where_most_selected_patches_never_ran_says_so(self):
+        self.script(
+            self.applied("a.one"),
+            event(event="patch_finished", id="b.broken", status="failed", reason="no match"),
+            self.skipped("c.three", "dependency was not executed"), self.skipped("d.four", "dependency was not executed"),
+            result(True, "1 applied"), writes_output=True,
+        )
+        ok, message = self.run_patch(self.job(enabled_ids=("a.one", "b.broken", "c.three", "d.four"), leave_out_failed=True))
+        self.assertTrue(ok)
+        self.assertIn("1 of the 4 patches you selected were applied", message)
+        self.assertIn("Do not rely on it", message)
+
+    def test_an_option_the_app_version_does_not_support_is_named_after_a_successful_build(self):
+        self.script(
+            event(event="log", id="a.one", level="WARN", message='"Disable PiP" is not supported in this version. Use up to 20.51.'),
+            self.applied("a.one"), result(True, "1 applied"), writes_output=True,
+        )
+        ok, message = self.run_patch()
+        self.assertTrue(ok)
+        self.assertIn("1 applied patches have an option this app version does not support: a.one", message)
+
 
 class TestPatcherEngineDispatch(PatchCase):
     """PatcherEngine.run_patch hands a .reseam bundle to the launcher instead of a CLI jar."""

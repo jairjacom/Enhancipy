@@ -40,6 +40,8 @@ TOGGLE_KEYS = [
     ("CACHE_CLI", "Cache CLI Jar", "Cache downloaded CLI binaries locally across runs"),
     ("ENABLE_MULTIPATCHER", "Multi-Patcher (Experimental)", "Combine and merge patches from up to 3 sources"),
     ("AUTO_UPDATE", "Auto Update", "Automatically check for and install EnhanciPy updates on launch"),
+    ("IGNORE_APP_VERSIONS", "Ignore App Versions (Reseam)", "Patch any app version, not just the ones a bundle lists. The app may crash or misbehave"),
+    ("LEAVE_OUT_FAILED_PATCHES", "Leave Out Failed Patches (Reseam)", "Skip a failed patch and finish the build. Patches that depend on it may not run, so the app can lack features you chose"),
 ]
 
 RISH_FLAGS = [

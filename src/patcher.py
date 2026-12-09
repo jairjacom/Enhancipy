@@ -386,6 +386,8 @@ class PatcherEngine:
             signing_password=key_password,
             enabled_ids=enabled_ids,
             options=job_options(cfg.patch_options, enabled_ids),
+            ignore_versions=config.is_on("IGNORE_APP_VERSIONS"),
+            leave_out_failed=config.is_on("LEAVE_OUT_FAILED_PATCHES"),
         )
         return run_reseam_patch(get_runtime(), job, jvm_args, self.log_file, log_callback, progress_callback)
 

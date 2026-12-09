@@ -350,7 +350,7 @@ class PatchSelectScreen(BaseScreen):
             return
         self.inspection = inspection
         index = inspection.by_id()
-        defaults = set(inspection.default_ids())
+        defaults = set(inspection.default_ids(ignore_versions=config.is_on("IGNORE_APP_VERSIONS")))
         every: List[Dict[str, Any]] = []
         descriptions: Dict[str, str] = {}
         options: List[Dict[str, Any]] = []
