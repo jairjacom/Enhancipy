@@ -193,5 +193,61 @@ class TestWorkflowFile(unittest.TestCase):
             self.assertNotIn(forbidden, code)
 
 
+class TestStubApk(unittest.TestCase):
+    """The engine itself opens the stub (checked by hand against the real engine); here its binary XML must be well formed."""
+
+    def chunks(self, data):
+        import struct
+
+        kind, header, size = struct.unpack_from("<HHI", data, 0)
+        self.assertEqual((kind, header, size), (0x0003, 8, len(data)))
+        pos, found = 8, []
+        while pos < size:
+            ckind, _, csize = struct.unpack_from("<HHI", data, pos)
+            self.assertGreater(csize, 0)
+            found.append(ckind)
+            pos += csize
+        self.assertEqual(pos, size)
+        return found
+
+    def test_manifest_is_a_well_formed_binary_xml_with_the_package_and_uses_sdk(self):
+        stub = importlib.import_module("stub_apk")
+        data = stub.build_manifest("com.example.demo", 7, "2.1")
+        kinds = self.chunks(data)
+        self.assertEqual(kinds[:2], [0x0001, 0x0180])  # string pool, then the attribute resource ids
+        self.assertEqual(kinds.count(0x0102), kinds.count(0x0103))  # every element is closed
+        text = data.decode("utf-16-le", errors="ignore")
+        for expected in ("com.example.demo", "2.1", "uses-sdk", "targetSdkVersion"):
+            self.assertIn(expected, text)
+
+    def test_apk_is_a_zip_with_the_manifest(self):
+        stub = importlib.import_module("stub_apk")
+        with TemporaryDirectory() as td:
+            path = stub.write_stub_apk(Path(td) / "stub.apk")
+            self.assertTrue(tracker._valid_apk(path))
+
+    def test_a_file_that_is_not_an_apk_is_not_valid(self):
+        with TemporaryDirectory() as td:
+            path = Path(td) / "x.apk"
+            path.write_bytes(b"nope")
+            self.assertFalse(tracker._valid_apk(path))
+            self.assertFalse(tracker._valid_apk(Path(td) / "missing.apk"))
+
+
+class TestLatestBundle(unittest.TestCase):
+    RELEASES = json.dumps([
+        {"tag_name": "v6-draft", "draft": True, "assets": [{"name": "a.reseam", "browser_download_url": "u/draft"}]},
+        {"tag_name": "v5.1", "assets": [{"name": "notes.txt", "browser_download_url": "u/notes"}]},
+        {"tag_name": "v5.0", "assets": [{"name": "rvx.reseam", "browser_download_url": "u/rvx"}]},
+    ])
+
+    def test_the_newest_published_release_with_a_bundle_wins(self):
+        got = tracker.latest_bundle(self.RELEASES, lambda url: url.encode())
+        self.assertEqual(got, ("v5.0", "rvx.reseam", b"u/rvx"))
+
+    def test_no_bundle_anywhere_gives_none(self):
+        self.assertIsNone(tracker.latest_bundle("[]", lambda url: b""))
+
+
 if __name__ == "__main__":
     unittest.main()

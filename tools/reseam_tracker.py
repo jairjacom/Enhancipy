@@ -22,15 +22,18 @@ import sys
 import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 
-from src import reseam  # noqa: E402
+from src import reseam, reseam_patch  # noqa: E402
 from src.reseam_runtime import ReseamRuntime, artifact_url  # noqa: E402
+from stub_apk import write_stub_apk  # noqa: E402
 
 PIN_FILE = reseam.PIN_FILE
 REGISTRY = "https://git.reseam.app/api/packages/reseam/maven"
@@ -114,25 +117,74 @@ def build_pin(pin: dict, version: str, fetch: Fetch) -> dict:
     return new
 
 
-def smoke_test(pin: dict) -> Tuple[bool, str]:
-    """Download the engine, compile our launcher against it and run its native self-test."""
-    with tempfile.TemporaryDirectory() as work:
-        report = ReseamRuntime(Path(work), pin=pin).health()
-    return report.ok, report.summary()
+def _valid_apk(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.testzip() is None and "AndroidManifest.xml" in z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return False
 
 
-def latest_bundle_engine(releases_json: str, fetch: Fetch) -> Optional[Tuple[str, str]]:
-    """(tag, declared engine) of the newest Anddea release that carries a .reseam bundle."""
+def patch_stub(runtime: ReseamRuntime, work: Path, name: str, data: bytes) -> Tuple[bool, str]:
+    """Patch the run-time stub APK with a universal patch of the bundle; the output must be a valid APK."""
+    bundle = work / name
+    bundle.write_bytes(data)
+    apk = write_stub_apk(work / "stub.apk")
+    try:
+        key = reseam.read_manifest(bundle).public_key  # the bundle vouches for itself: only the engine is under test
+        inspection = reseam_patch.inspect_bundle(runtime, apk, bundle, key, runtime.abi)
+    except (ValueError, reseam.ReseamRefusal, reseam_patch.ReseamRuntimeError) as e:
+        return False, f"Stub APK: {name} could not be inspected: {e}"
+    candidates = [
+        p.id for p in inspection.selectable() if not p.incompatible and not any(o.required for o in p.options)
+    ]
+    if not candidates:
+        return False, f"Stub APK: {name} has no universal patch to try."
+    p12, password = reseam_patch.ensure_engine_key(work / "key")
+    tried: List[str] = []
+    for patch_id in candidates[:5]:
+        job = reseam_patch.PatchJob(
+            apk=apk, bundle=bundle, trusted_key=key, abi=runtime.abi, output=work / "stub-out.apk",
+            signing_p12=p12, signing_password=password, enabled_ids=[patch_id],
+        )
+        outcome = reseam_patch.run_patch_ex(runtime, job, ["-Xmx512m"], work / "patch_log.txt")
+        if outcome.ok and _valid_apk(job.output):
+            return True, f"Stub APK: patched with {patch_id} and written as a valid APK."
+        tried.append(f"{patch_id}: {outcome.message.splitlines()[0] if outcome.message else 'no output'}")
+    return False, f"Stub APK: no universal patch of {name} could patch it:\n" + "\n".join(tried)
+
+
+def smoke_test(pin: dict, bundle: Optional[Tuple[str, bytes]] = None) -> Tuple[bool, str]:
+    """Download the engine, compile our launcher, run its self-test, then patch a stub APK with ``bundle``."""
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        runtime = ReseamRuntime(work, pin=pin)
+        report = runtime.health()
+        lines = [report.summary()]
+        if not report.ok:
+            return False, "\n".join(lines)
+        if bundle is None:
+            return True, "\n".join(lines + ["Stub APK: skipped, no bundle could be downloaded."])
+        ok, detail = patch_stub(runtime, work, *bundle)
+        return ok, "\n".join(lines + [detail])
+
+
+def latest_bundle(releases_json: str, fetch: Fetch) -> Optional[Tuple[str, str, bytes]]:
+    """(tag, file name, bytes) of the newest Anddea release that carries a .reseam bundle."""
     for release in json.loads(releases_json):
         if release.get("draft"):
             continue
         for asset in release.get("assets") or []:
             if str(asset.get("name", "")).endswith(reseam.BUNDLE_EXT):
-                with tempfile.TemporaryDirectory() as work:
-                    path = Path(work) / asset["name"]
-                    path.write_bytes(fetch(asset["browser_download_url"]))
-                    return str(release.get("tag_name", "")), reseam.read_manifest(path).engine
+                return str(release.get("tag_name", "")), str(asset["name"]), fetch(asset["browser_download_url"])
     return None
+
+
+def bundle_engine(name: str, data: bytes) -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        path.write_bytes(data)
+        return reseam.read_manifest(path).engine
 
 
 @dataclass
@@ -185,7 +237,8 @@ def plan(
             add(Action(
                 "pr", f"chore/reseam-{found.version}", f"Pin Reseam engine {found.version}",
                 f"Moves the pinned Reseam engine from {pin['engine']} to {found.version}; {pin['engine']} becomes "
-                "the previous engine.\n\nSmoke test (engine download, launcher compile, native self-test) passed:\n\n"
+                "the previous engine.\n\nSmoke test (engine download, launcher compile, native self-test, a patch of a "
+                "stub APK built at run time) passed:\n\n"
                 f"```\n{summary}\n```\n\nIt does not prove any patch works on a real app: test on a device before "
                 "releasing.",
                 candidate,
@@ -239,13 +292,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         & set(parse_versions(http_get(f"{REGISTRY}/app/reseam/reseam-sdk-android/maven-metadata.xml").decode())),
         key=_key,
     )
+    bundle: Optional[Tuple[str, str]] = None  # (tag, declared engine)
+    stub_bundle: Optional[Tuple[str, bytes]] = None  # (file name, bytes)
     try:
-        bundle = latest_bundle_engine(http_get(BUNDLE_REPO_RELEASES).decode(), http_get)
-    except Exception as e:  # the bundle check is a warning; it must not hide an engine finding
+        found = latest_bundle(http_get(BUNDLE_REPO_RELEASES).decode(), http_get)
+        if found:
+            tag, name, data = found
+            bundle, stub_bundle = (tag, bundle_engine(name, data)), (name, data)
+    except Exception as e:  # the bundle is a warning and a test input; it must not hide an engine finding
         print(f"bundle check skipped: {e}", file=sys.stderr)
-        bundle = None
 
-    actions = plan(pin, versions, http_get, smoke_test, bundle, known)
+    actions = plan(pin, versions, http_get, lambda candidate: smoke_test(candidate, stub_bundle), bundle, known)
     if not actions:
         print(f"Reseam engine {pin['engine']}: nothing to do.")
         return 0
