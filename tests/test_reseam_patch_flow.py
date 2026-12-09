@@ -94,5 +94,73 @@ class TestReseamPatchFlow(unittest.TestCase):
         _run_async(scenario())
 
 
+class TestRealEntryPoints(unittest.TestCase):
+    """The screens that hand over to patching, with the real screen stack under them.
+
+    Each engine goes through each real entry point (version list, import from the app
+    list) and must land on the right screen with the app still answering input.
+    """
+
+    def _walk(self, engine: str, entry: str):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from src.tui.screens.app_select import AppSelectScreen
+        from src.tui.screens.version_select import VersionSelectScreen
+
+        want = PatchProgressScreen if engine == ENGINE_RESEAM else PatchSelectScreen
+
+        async def scenario():
+            with (
+                patch.object(AppSelectScreen, "load_source_apps", lambda self: None),
+                patch.object(VersionSelectScreen, "load_versions", lambda self, force_refresh=False: None),
+                patch.object(PatchProgressScreen, "start_patching_process", lambda self: None),
+                patch.object(PatchSelectScreen, "load_patches", lambda self: None),
+                patch.object(env, "check_network", return_value=(True, True, "Online")),
+                patch.object(env, "check_privileges", return_value=(False, False, "No")),
+            ):
+                app = EnhancifyApp()
+                async with app.run_test(size=(80, 30)) as pilot:
+                    self.assertTrue(
+                        await _wait_for(pilot, lambda: isinstance(app.screen, MainMenuScreen))
+                    )
+                    app.selected_app = {"appName": "App", "pkgName": "p", **({"engine": engine} if engine else {})}
+                    if entry == "version":
+                        screen = VersionSelectScreen()
+                        app.push_screen(screen)
+                        await pilot.pause()
+                        screen._on_raw_apk_choice(
+                            False, SimpleNamespace(version="1"), Path("."), Path("x.apk")
+                        )
+                    else:
+                        screen = AppSelectScreen()
+                        app.push_screen(screen)
+                        await pilot.pause()
+                        screen.release_info = SimpleNamespace(engine=engine)
+                        screen._finish_import(
+                            SimpleNamespace(pkg_name="p", app_name="App", version_name="1", extension="apk"),
+                            Path("x.apk"),
+                        )
+                    self.assertTrue(
+                        await _wait_for(pilot, lambda: isinstance(app.screen, want)),
+                        f"{entry}/{engine or 'classic'}: expected {want.__name__}, got {type(app.screen).__name__}",
+                    )
+                    app.push_screen(MessageDialog("t", "m"))
+                    self.assertTrue(await _wait_for(pilot, lambda: isinstance(app.screen, MessageDialog)))
+                    await pilot.click("#btn-ok")
+                    self.assertTrue(
+                        await _wait_for(pilot, lambda: isinstance(app.screen, want)),
+                        f"{entry}/{engine or 'classic'}: app stopped answering input",
+                    )
+
+        _run_async(scenario())
+
+    def test_every_engine_through_every_entry_point(self):
+        for engine in (ENGINE_RESEAM, ""):
+            for entry in ("version", "import"):
+                with self.subTest(engine=engine or "classic", entry=entry):
+                    self._walk(engine, entry)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from src.config import config
 from src.environment import env
 from src.sources import sources_mgr
 from src.reseam import ENGINE_RESEAM
+from src.hangdump import default_paths, install_state_dump
 from src.theme import THEME_MAP, css_variables, get_current_theme, palette
 from src.tui.scrollbar import LineScrollBarRender
 from src.tui.screens.app_select import AppSelectScreen
@@ -144,6 +145,7 @@ class EnhancifyApp(App):
         cur_theme = get_current_theme()
         self.apply_theme(cur_theme.id)
         self.push_screen("boot_screen")
+        install_state_dump(self, lambda: default_paths(env.storage_dir)[0])
 
     def on_boot_complete(self) -> None:
         """Called by BootScreen when the splash finishes / is skipped."""

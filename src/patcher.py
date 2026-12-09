@@ -224,6 +224,17 @@ class PatcherEngine:
             f"--keystore-entry-password={creds.entry_password}",
         ], None
 
+    def _begin_log(self, text: str) -> None:
+        """Start a new patch_log.txt; the previous run's log is kept as patch_log.prev.txt.
+
+        A log is the only evidence of a failed or odd run, and the next run
+        (including a retry made while investigating) must not erase it.
+        """
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        if self.log_file.exists():
+            self.log_file.replace(self.log_file.with_name("patch_log.prev.txt"))
+        self.log_file.write_text(text, encoding="utf-8")
+
     def write_log_header(
         self,
         cfg: PatchExecutionConfig,
@@ -292,8 +303,7 @@ class PatcherEngine:
             "",
         ])
 
-        self.storage_dir.mkdir(parents=True, exist_ok=True)
-        self.log_file.write_text("\n".join(header) + "\n", encoding="utf-8")
+        self._begin_log("\n".join(header) + "\n")
 
     def _run_reseam(
         self,
@@ -317,8 +327,7 @@ class PatcherEngine:
         heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()
 
         specs = env.get_device_specs()
-        self.storage_dir.mkdir(parents=True, exist_ok=True)
-        self.log_file.write_text(
+        self._begin_log(
             "\n".join([
                 "ENHANCIPY PATCHING LOGS (Reseam bundle)",
                 f"Device        : {specs.device_brand} {specs.device_name} ({specs.arch})",
@@ -328,8 +337,7 @@ class PatcherEngine:
                 f"Bundle        : {cfg.patches_file.name}",
                 f"Patches       : {len(enabled_ids)} enabled by default",
                 "",
-            ]) + "\n",
-            encoding="utf-8",
+            ]) + "\n"
         )
         job = PatchJob(
             apk=cfg.input_apk_path,

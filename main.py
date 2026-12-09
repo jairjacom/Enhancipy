@@ -144,6 +144,8 @@ def main():
     try:
         from src.environment import env
         env.set_privilege_override(privilege_override(args))
+        from src.hangdump import default_paths, install_thread_dump
+        install_thread_dump(default_paths(env.storage_dir)[1])
         from src.tui.app import EnhancifyApp
         app = EnhancifyApp(force_root=args.root or None, force_rish=args.rish or None)
         app.run()
