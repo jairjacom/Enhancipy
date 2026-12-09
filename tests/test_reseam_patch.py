@@ -170,6 +170,36 @@ class TestExitCodes(PatchCase):
         self.assertIn("WARNING: something from the JVM", self.logs)
 
 
+class TestEngineFailure(PatchCase):
+    """Only an engine that fails to start or crashes may offer the previous engine; a failed patch or bundle must not."""
+
+    def outcome(self, exit_code, *lines):
+        self.script(*(lines or (result(False, "boom"),)), exit_code=exit_code)
+        return reseam_patch.run_patch_ex(self.rt, self.job(), ["-Xmx1024m"], self.log_file)
+
+    def test_engine_start_up_failure_and_a_crash_are_the_engine(self):
+        self.assertTrue(self.outcome(int(LauncherExit.ENGINE_INIT_FAILED)).engine_failed)
+        self.assertTrue(self.outcome(134, "A fatal error has been detected by the Java Runtime").engine_failed)
+        self.assertTrue(self.outcome(247).engine_failed)  # killed by a signal (bash reports 128+n)
+
+    def test_patch_bundle_usage_and_io_failures_are_not(self):
+        for code in (LauncherExit.PATCH_FAILED, LauncherExit.USAGE,
+                     LauncherExit.UNTRUSTED_OR_ENGINE_MISMATCH, LauncherExit.DOWNLOAD_OR_IO_FAILED):
+            with self.subTest(code=code.name):
+                out = self.outcome(int(code))
+                self.assertFalse(out.ok)
+                self.assertFalse(out.engine_failed)
+
+    def test_out_of_memory_is_not_the_engine_even_with_an_odd_exit_code(self):
+        out = self.outcome(137, "java.lang.OutOfMemoryError: Java heap space")
+        self.assertFalse(out.engine_failed)
+
+    def test_success_is_not_a_failure(self):
+        self.script(result(True, "1 patches applied"), writes_output=True)
+        out = reseam_patch.run_patch_ex(self.rt, self.job(), ["-Xmx1024m"], self.log_file)
+        self.assertEqual((out.ok, out.engine_failed), (True, False))
+
+
 class TestEvents(PatchCase):
     def test_events_drive_progress_and_log_lines(self):
         self.script(

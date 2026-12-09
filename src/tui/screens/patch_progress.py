@@ -21,7 +21,7 @@ from src.config import config
 from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult, app_installer, rish_export_name
 from src.patcher import PatchExecutionConfig, input_apk_for, patcher_engine
-from src.reseam import ENGINE_RESEAM, latest_bundle
+from src.reseam import ENGINE_RESEAM, latest_bundle, load_pin, previous_pin
 from src.sources import sources_mgr
 from src.theme import palette
 from src.tui.screens.base import BaseScreen
@@ -216,11 +216,49 @@ class PatchProgressScreen(BaseScreen):
                     self.app.push_screen(MessageDialog("Success", "Patching completed successfully! Click 'Install & Finalize' to install or export."))
                 else:
                     status_lbl.update("Status: [bold $enh-danger]✗ Patching Failed![/]")
-                    self.app.push_screen(MessageDialog("Patching Failed", msg))
+                    if (
+                        patcher_engine.last_engine_failed
+                        and config.is_on("PREVIOUS_RESEAM_ENGINE")
+                        and not cfg.use_previous_engine
+                    ):
+                        self._offer_previous_engine(cfg, msg)
+                    else:
+                        self.app.push_screen(MessageDialog("Patching Failed", msg))
             except Exception:
                 pass
 
         self.app.call_from_thread(finalize_ui)
+
+    def _offer_previous_engine(self, cfg: PatchExecutionConfig, msg: str) -> None:
+        """The engine itself failed and the user opted in: offer the same build on the previous engine."""
+        older = previous_pin(load_pin())
+        if older is None:
+            self.app.push_screen(
+                MessageDialog("Patching Failed", f"{msg}\n\nNo previous Reseam engine is available to retry with.")
+            )
+            return
+        self.app.push_screen(
+            ConfirmDialog(
+                "Reseam Engine Failed",
+                f"{msg}\n\nThe newest engine failed, and this may be the engine rather than the patch bundle. "
+                f"Retry the same build with the previous engine ({older['engine']})?",
+                yes_label="Yes, Retry",
+                no_label="No, Cancel",
+                yes_class="btn-success",
+                no_class="btn-danger",
+            ),
+            lambda retry: self._retry_previous_engine(cfg) if retry else None,
+        )
+
+    def _retry_previous_engine(self, cfg: PatchExecutionConfig) -> None:
+        cfg.use_previous_engine = True
+        self.query_one("#progress-bar", ProgressBar).update(progress=0)
+        self.query_one("#status-label", Label).update(
+            "Status: [bold $enh-warning]Retrying with the previous engine...[/]"
+        )
+        self.patch_in_progress = True
+        self._start_elapsed_timer()
+        self.run_patcher_worker(cfg)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         btn_id = event.button.id

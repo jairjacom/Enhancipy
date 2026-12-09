@@ -262,6 +262,28 @@ def load_engine_pin(path: Path = PIN_FILE) -> str:
     return str(load_pin(path)["engine"])
 
 
+def previous_pin(pin: dict) -> Optional[dict]:
+    """The engine the last EnhanciPy release shipped, shaped like a whole pin, or None when there is none."""
+    prev = pin.get("previous")
+    if not isinstance(prev, dict) or not prev.get("engine") or not isinstance(prev.get("artifacts"), dict):
+        return None
+    return {
+        "engine": str(prev["engine"]),
+        "min_java": prev.get("min_java", pin["min_java"]),
+        "artifacts": prev["artifacts"],
+    }
+
+
+def check_previous_engine(bundle_engine: str, previous: str, what: str = "This patch bundle") -> None:
+    """Refuse a bundle the previous engine cannot run: another major line, or newer than the previous engine."""
+    bundle, prev = _triple(bundle_engine), _triple(previous)
+    if bundle is None or prev is None or bundle[0] != prev[0] or bundle > prev:
+        raise ReseamRefusal(
+            f"{what} needs Reseam engine {bundle_engine}, but the previous engine is {previous}.\n\n"
+            "Use the newest engine for this bundle."
+        )
+
+
 def _triple(v: str) -> Optional[Tuple[int, int, int]]:
     m = re.match(r"^v?(\d+)\.(\d+)(?:\.(\d+))?", v or "")
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None

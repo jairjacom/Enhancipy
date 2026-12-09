@@ -42,6 +42,7 @@ TOGGLE_KEYS = [
     ("AUTO_UPDATE", "Auto Update", "Automatically check for and install EnhanciPy updates on launch"),
     ("IGNORE_APP_VERSIONS", "Ignore App Versions (Reseam)", "Patch any app version, not just the ones a bundle lists. The app may crash or misbehave"),
     ("LEAVE_OUT_FAILED_PATCHES", "Leave Out Failed Patches (Reseam)", "Skip a failed patch and finish the build. Patches that depend on it may not run, so the app can lack features you chose"),
+    ("PREVIOUS_RESEAM_ENGINE", "Previous Reseam Engine", "Off: always use the newest engine. On: if the engine fails to start or crashes, EnhanciPy warns you and offers to retry with the previous engine from the last release"),
 ]
 
 RISH_FLAGS = [

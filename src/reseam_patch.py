@@ -256,6 +256,22 @@ def _success_message(job: PatchJob, state: _Run) -> str:
     return message
 
 
+@dataclass
+class PatchOutcome:
+    ok: bool
+    message: str
+    engine_failed: bool = False  # the engine itself failed to start or crashed, as opposed to a patch or the bundle failing
+
+
+def _engine_failed(code: int, state: _Run) -> bool:
+    """An engine start-up failure, or an exit code the launcher never uses (a JVM crash or a signal)."""
+    if state.saw_out_of_memory or code == LauncherExit.SUCCESS:
+        return False
+    if code == LauncherExit.ENGINE_INIT_FAILED:
+        return True
+    return code not in {int(c) for c in LauncherExit}
+
+
 def run_patch(
     runtime: ReseamRuntime,
     job: PatchJob,
@@ -265,16 +281,29 @@ def run_patch(
     on_progress: Optional[Callable[[float, str], None]] = None,
 ) -> Tuple[bool, str]:
     """Run the launcher's patch command. Never raises; returns (ok, message)."""
+    outcome = run_patch_ex(runtime, job, jvm_args, log_file, on_log, on_progress)
+    return outcome.ok, outcome.message
+
+
+def run_patch_ex(
+    runtime: ReseamRuntime,
+    job: PatchJob,
+    jvm_args: Sequence[str],
+    log_file: Path,
+    on_log: Optional[Callable[[str], None]] = None,
+    on_progress: Optional[Callable[[float, str], None]] = None,
+) -> PatchOutcome:
+    """Run the launcher's patch command. Never raises."""
     if not job.enabled_ids:
-        return False, "No patches are enabled for this app, so there is nothing to patch."
+        return PatchOutcome(False, "No patches are enabled for this app, so there is nothing to patch.")
     try:
         java, engine_dir, launcher = runtime.prepare(
             progress=lambda m: on_progress(0.05, m) if on_progress else None
         )
     except ReseamRuntimeError as e:
-        return False, str(e)
+        return PatchOutcome(False, str(e))
     except OSError as e:
-        return False, f"The Reseam engine could not be set up: {e}"
+        return PatchOutcome(False, f"The Reseam engine could not be set up: {e}")
 
     cmd = runtime.launcher_command(
         java, engine_dir, launcher, *build_patch_args(job), jvm_args=list(jvm_args)
@@ -308,17 +337,17 @@ def run_patch(
                     proc.kill()
                     proc.wait()
     except Exception as e:
-        return False, f"Could not run the patch launcher: {e}"
+        return PatchOutcome(False, f"Could not run the patch launcher: {e}")
 
     heap = _heap_mb(jvm_args)
     if code != 0 or state.saw_out_of_memory:
-        return False, _failure_message(code, state, heap)
+        return PatchOutcome(False, _failure_message(code, state, heap), _engine_failed(code, state))
     if not job.output.exists():
-        return False, "The launcher reported success but wrote no patched APK. Check the logs for details."
+        return PatchOutcome(False, "The launcher reported success but wrote no patched APK. Check the logs for details.")
     if state.skipped and not state.applied:
         job.output.unlink(missing_ok=True)  # an unpatched copy must never be offered for install
-        return False, f"No patch could be applied to this APK. {state.skipped[0]}"
-    return True, _success_message(job, state)
+        return PatchOutcome(False, f"No patch could be applied to this APK. {state.skipped[0]}")
+    return PatchOutcome(True, _success_message(job, state))
 
 
 # ------------------------------------------------------------------ inspect

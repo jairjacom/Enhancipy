@@ -146,10 +146,17 @@ class ReseamRuntime:
         pin: Optional[Dict] = None,
         fetch: Optional[Callable[[str, Path, Optional[Callable[[str], None]]], bool]] = None,
         machine: Optional[str] = None,
+        previous: bool = False,
     ):
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
         self.root = self.workspace_dir / "reseam_runtime"
-        self.pin = pin or reseam.load_pin()
+        self.full_pin = pin or reseam.load_pin()
+        self.pin = self.full_pin
+        if previous:
+            older = reseam.previous_pin(self.full_pin)
+            if older is None:
+                raise ReseamRuntimeError("This EnhanciPy has no previous Reseam engine.")
+            self.pin = older
         self._fetch = fetch or _default_fetch
         self.machine = machine or platform.machine()
         self.abi = _ABIS.get(self.machine)
@@ -225,10 +232,8 @@ class ReseamRuntime:
         with self._lock():
             if self._artifacts_ready(d):  # another process finished while we waited
                 return d, False
-            # Leftovers of a killed run and of older engine versions.
-            for old in self.root.iterdir():
-                if old != d and old.name != ".lock":
-                    shutil.rmtree(old, ignore_errors=True)
+            for leftover in self.root.glob(".tmp-*"):  # a killed run's scratch; engines are pruned after the install
+                shutil.rmtree(leftover, ignore_errors=True)
             tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{self.pin['engine']}-", dir=self.root))
             try:
                 downloaded: Dict[str, Path] = {}
@@ -253,10 +258,19 @@ class ReseamRuntime:
                 if d.exists():
                     shutil.rmtree(d)
                 os.rename(tmp, d)
+                self._prune()
             except BaseException:
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise
         return d, True
+
+    def _prune(self) -> None:
+        """Keep the current and the previous engine; remove every other folder."""
+        older = reseam.previous_pin(self.full_pin)
+        keep = {self.full_pin["engine"], self.pin["engine"], ".lock"} | ({older["engine"]} if older else set())
+        for entry in self.root.iterdir():
+            if entry.name not in keep:
+                shutil.rmtree(entry, ignore_errors=True)
 
     def _unpack(self, tmp: Path, downloaded: Dict[str, Path]) -> None:
         lib = tmp / "lib"
@@ -389,7 +403,7 @@ class ReseamRuntime:
         return Check("Self-test", False, f"{meaning}: {message}" if message else meaning)
 
 
-@functools.lru_cache(maxsize=1)
-def get_runtime() -> ReseamRuntime:
+@functools.lru_cache(maxsize=2)
+def get_runtime(previous: bool = False) -> ReseamRuntime:
     """Process-wide runtime, built on first use so importing this module touches nothing."""
-    return ReseamRuntime()
+    return ReseamRuntime(previous=previous)

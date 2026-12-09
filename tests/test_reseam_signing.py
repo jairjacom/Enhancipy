@@ -25,7 +25,7 @@ from src.config import config
 from src.features import KeystoreManager
 from src.installer import AppInstaller
 from src.patcher import PatchExecutionConfig, PatcherEngine, engine_can_use
-from src.reseam_patch import ENGINE_KEY_FILE
+from src.reseam_patch import ENGINE_KEY_FILE, PatchOutcome
 
 NEED_KEYTOOL = unittest.skipUnless(shutil.which("keytool"), "keytool required")
 
@@ -109,7 +109,7 @@ class TestKeyTheEngineReceives(_Base):
         with mock.patch("src.patcher.assets_mgr.trust.pinned", return_value="aa" * 32), \
              mock.patch("src.patcher.get_runtime"), \
              mock.patch.object(PatcherEngine, "_calculate_heap_and_gc", return_value=(1024, "G1", [])), \
-             mock.patch("src.patcher.run_reseam_patch", return_value=(True, "ok")) as run:
+             mock.patch("src.patcher.run_reseam_patch_ex", return_value=PatchOutcome(True, "ok")) as run:
             ok, _ = engine.run_patch(cfg)
         self.assertTrue(ok)
         return run.call_args[0][1]
@@ -130,6 +130,51 @@ class TestKeyTheEngineReceives(_Base):
         config.set("LEAVE_OUT_FAILED_PATCHES", "on")
         job = self.run_reseam_job()
         self.assertEqual((job.ignore_versions, job.leave_out_failed), (False, True))
+
+    def run_previous(self, pin, bundle_engine, use_previous=True):
+        """Retry with the previous engine: returns (ok, message, get_runtime mock)."""
+        engine = PatcherEngine(workspace_dir=self.ws)
+        cfg = PatchExecutionConfig(
+            source_name="Anddea", app_name="A", app_version="1.0", pkg_name="com.test.app",
+            input_apk_path=self.ws / "in.apk", output_apk_path=self.ws / "out.apk", cli_jar=None,
+            patches_file=self.ws / "b.reseam", enabled_patches={"x"}, patch_options=[],
+            use_previous_engine=use_previous,
+        )
+        with mock.patch("src.patcher.assets_mgr.trust.pinned", return_value="aa" * 32), \
+             mock.patch("src.patcher.get_runtime") as runtime, \
+             mock.patch("src.patcher.reseam.load_pin", return_value=pin), \
+             mock.patch("src.patcher.reseam.read_manifest", return_value=mock.Mock(engine=bundle_engine)), \
+             mock.patch.object(PatcherEngine, "_calculate_heap_and_gc", return_value=(1024, "G1", [])), \
+             mock.patch("src.patcher.run_reseam_patch_ex", return_value=PatchOutcome(True, "ok")) as run:
+            ok, message = engine.run_patch(cfg)
+        return ok, message, runtime, run
+
+    PIN = {"engine": "1.5.0", "min_java": 17, "artifacts": {},
+           "previous": {"engine": "1.4.1", "artifacts": {"sdk": {}}}}
+
+    def test_retry_runs_on_the_previous_engine_runtime(self):
+        ok, _, runtime, run = self.run_previous(self.PIN, "1.4.0")
+        self.assertTrue(ok)
+        runtime.assert_called_once_with(previous=True)
+        self.assertIs(run.call_args[0][0], runtime.return_value)
+
+    def test_normal_run_uses_the_newest_engine_and_never_reads_the_previous_one(self):
+        ok, _, runtime, _ = self.run_previous(self.PIN, "1.5.0", use_previous=False)
+        self.assertTrue(ok)
+        runtime.assert_called_once_with(previous=False)
+
+    def test_retry_refuses_a_bundle_that_needs_a_newer_engine_than_the_previous_one(self):
+        ok, message, runtime, run = self.run_previous(self.PIN, "1.5.0")
+        self.assertFalse(ok)
+        self.assertIn("1.5.0", message)
+        self.assertIn("1.4.1", message)
+        run.assert_not_called()
+
+    def test_retry_without_a_previous_engine_says_so(self):
+        ok, message, _, run = self.run_previous({"engine": "1.5.0", "min_java": 17, "artifacts": {}}, "1.4.0")
+        self.assertFalse(ok)
+        self.assertIn("no previous", message)
+        run.assert_not_called()
 
     def test_custom_off_uses_the_persistent_engine_key_and_reuses_it(self):
         config.set("Use_CUSTOM_KEYSTORE", "off")

@@ -34,6 +34,7 @@ DEFAULT_CONFIG: Dict[str, str] = {
     "Use_CUSTOM_KEYSTORE": "off",
     "IGNORE_APP_VERSIONS": "off",
     "LEAVE_OUT_FAILED_PATCHES": "off",
+    "PREVIOUS_RESEAM_ENGINE": "off",
     "AUTO_UPDATE": "on",
 }
 

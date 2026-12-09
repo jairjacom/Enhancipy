@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 from unittest import mock
 
 from src import reseam, reseam_runtime
@@ -216,6 +216,86 @@ class TestBadArtifacts(RuntimeCase):
     def test_device_without_a_library_for_its_cpu_is_named(self):
         rt = ReseamRuntime(self.td / "ws", pin=make_pin(), fetch=self.fetch, machine="riscv64")
         self.assertIn("riscv64", rt.health().checks[-1].detail)
+
+
+class TestPreviousEngine(RuntimeCase):
+    """An upgrade keeps the engine of the last release next to the new one, and a failed upgrade keeps what worked."""
+
+    def engine_pin(self, version: str, previous: Optional[Dict] = None) -> Dict:
+        pin = make_pin(self.files)
+        for art in pin["artifacts"].values():
+            art["coordinates"] = art["coordinates"].rsplit(":", 1)[0] + ":" + version
+            self.files[reseam_runtime.artifact_url(art)] = make_aar() if art["type"] == "aar" else f"{art['coordinates']}".encode()
+            art["sha256"] = sha(self.files[reseam_runtime.artifact_url(art)])
+        pin["engine"] = version
+        if previous:
+            pin["previous"] = {"engine": previous["engine"], "artifacts": previous["artifacts"]}
+        return pin
+
+    def rt_for(self, pin: Dict, **kw) -> ReseamRuntime:
+        return ReseamRuntime(self.td / "ws", pin=pin, fetch=self.fetch, machine="aarch64", **kw)
+
+    def installed(self):
+        return sorted(p.name for p in (self.td / "ws" / "reseam_runtime").iterdir() if p.name != ".lock")
+
+    def test_upgrade_keeps_the_old_engine_as_previous_and_drops_older_ones(self):
+        old = self.engine_pin("1.0.0")
+        self.assertTrue(self.rt_for(old).health().ok)
+        (self.td / "ws" / "reseam_runtime" / "0.9.0").mkdir()
+        new = self.engine_pin("1.1.0", previous=old)
+        self.assertTrue(self.rt_for(new).health().ok)
+        self.assertEqual(self.installed(), ["1.0.0", "1.1.0"])
+
+    def test_a_failed_upgrade_leaves_the_working_engine_runnable(self):
+        old = self.engine_pin("1.0.0")
+        self.assertTrue(self.rt_for(old).health().ok)
+        new = self.engine_pin("1.1.0", previous=old)
+        url = reseam_runtime.artifact_url(new["artifacts"]["patch_sdk"])
+        self.files[url] = b"tampered"
+        self.fetched.clear()
+        self.assertFalse(self.rt_for(new).health().ok)
+        self.assertEqual(self.installed(), ["1.0.0"])
+        self.fetched.clear()
+        self.assertTrue(self.rt_for(old).health().ok)
+        self.assertEqual(self.fetched, [])  # the old engine needed no download
+
+    def test_previous_runtime_uses_the_previous_engine_and_downloads_it_when_missing(self):
+        old = self.engine_pin("1.0.0")
+        new = self.engine_pin("1.1.0", previous=old)
+        self.assertTrue(self.rt_for(new).health().ok)  # a fresh device: only the newest is there
+        self.assertEqual(self.installed(), ["1.1.0"])
+        prev = self.rt_for(new, previous=True)
+        self.assertEqual(prev.engine_dir.name, "1.0.0")
+        self.assertTrue(prev.health().ok)
+        self.assertEqual(self.installed(), ["1.0.0", "1.1.0"])  # the newest stays while the previous installs
+
+    def test_no_previous_engine_in_the_pin_is_a_clear_error(self):
+        with self.assertRaises(reseam_runtime.ReseamRuntimeError) as ctx:
+            self.rt_for(self.engine_pin("1.0.0"), previous=True)
+        self.assertIn("no previous", str(ctx.exception))
+
+
+class TestPreviousEngineRule(unittest.TestCase):
+    def test_a_bundle_newer_than_the_previous_engine_is_refused_naming_both(self):
+        with self.assertRaises(reseam.ReseamRefusal) as ctx:
+            reseam.check_previous_engine("1.4.0", "1.3.2")
+        self.assertIn("1.4.0", str(ctx.exception))
+        self.assertIn("1.3.2", str(ctx.exception))
+
+    def test_same_or_older_in_the_same_major_is_allowed_and_another_major_is_not(self):
+        reseam.check_previous_engine("1.3.2", "1.3.2")
+        reseam.check_previous_engine("1.2.0", "1.3.2")
+        with self.assertRaises(reseam.ReseamRefusal):
+            reseam.check_previous_engine("2.0.0", "1.3.2")
+        with self.assertRaises(reseam.ReseamRefusal):
+            reseam.check_previous_engine("0.9.0", "1.3.2")
+
+    def test_previous_pin_needs_an_engine_and_artifacts(self):
+        pin = {"engine": "1.1.0", "min_java": 17, "artifacts": {}}
+        self.assertIsNone(reseam.previous_pin(pin))
+        self.assertIsNone(reseam.previous_pin({**pin, "previous": {"engine": "1.0.0"}}))
+        got = reseam.previous_pin({**pin, "previous": {"engine": "1.0.0", "artifacts": {"sdk": {}}}})
+        self.assertEqual((got["engine"], got["min_java"]), ("1.0.0", 17))
 
 
 class TestJavaTools(RuntimeCase):

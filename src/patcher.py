@@ -21,7 +21,7 @@ from src.config import config
 from src.environment import env
 from src.features import ActiveKeystore, KeystoreManager
 from src.reseam_patch import PatchJob, ensure_engine_key, job_options
-from src.reseam_patch import run_patch as run_reseam_patch
+from src.reseam_patch import run_patch_ex as run_reseam_patch_ex
 from src.reseam_runtime import ReseamRuntimeError, get_runtime
 from src.utils import run_command
 
@@ -180,6 +180,7 @@ class PatchExecutionConfig:
     patch_options: List[Dict[str, Any]]
     multi_sources: Optional[List[str]] = None
     multi_patches_files: Optional[List[Path]] = None
+    use_previous_engine: bool = False  # Reseam only: run with the previous engine (the retry after an engine failure)
 
 
 class PatcherEngine:
@@ -189,6 +190,7 @@ class PatcherEngine:
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
         self.storage_dir = (self.workspace_dir / "storage") if workspace_dir else env.storage_dir
         self.log_file = self.storage_dir / "patch_log.txt"
+        self.last_engine_failed = False  # the last patch failed because the Reseam engine itself failed
 
     def _calculate_heap_and_gc(self) -> Tuple[int, str, List[str]]:
         """Calculate heap size in MB and choose GC engine."""
@@ -389,7 +391,20 @@ class PatcherEngine:
             ignore_versions=config.is_on("IGNORE_APP_VERSIONS"),
             leave_out_failed=config.is_on("LEAVE_OUT_FAILED_PATCHES"),
         )
-        return run_reseam_patch(get_runtime(), job, jvm_args, self.log_file, log_callback, progress_callback)
+        if cfg.use_previous_engine:
+            older = reseam.previous_pin(reseam.load_pin())
+            if older is None:
+                return False, "This EnhanciPy has no previous Reseam engine."
+            reseam.check_previous_engine(
+                reseam.read_manifest(cfg.patches_file).engine, older["engine"],
+                what=f"The '{cfg.source_name}' patch bundle",
+            )
+            with open(self.log_file, "a", encoding="utf-8") as log:
+                log.write(f"Engine        : previous ({older['engine']})\n")
+        runtime = get_runtime(previous=cfg.use_previous_engine)
+        outcome = run_reseam_patch_ex(runtime, job, jvm_args, self.log_file, log_callback, progress_callback)
+        self.last_engine_failed = outcome.engine_failed
+        return outcome.ok, outcome.message
 
     def run_patch(
         self,
@@ -398,6 +413,7 @@ class PatcherEngine:
         progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> Tuple[bool, str]:
         """Execute patching process and stream logs."""
+        self.last_engine_failed = False
         if config.is_on("Use_CUSTOM_KEYSTORE"):
             active, reason = KeystoreManager(self.workspace_dir).resolve_active_keystore()
             if active is None:
