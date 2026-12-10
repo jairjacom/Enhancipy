@@ -15,11 +15,16 @@ graph cannot place (config files, tests/conftest.py, tools/, unknown top-level
 files) selects the full suite. Release files (.info, CHANGELOG.md,
 docs/features.json, README.md) also select the full suite: that is the one
 gate that needs everything.
+
+When pytest-xdist is installed, runs of more than one test file are spread
+across all cores (-n auto); without it they run serially.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -77,6 +82,7 @@ def _imports(path: Path, known: set[str]) -> set[str]:
     return found
 
 
+@functools.cache
 def build_graph():
     src_files = {_module_name(p): p for p in (ROOT / "src").rglob("*.py")}
     known = set(src_files)
@@ -185,6 +191,8 @@ def main(argv: list[str]) -> int:
     else:
         cmd = [sys.executable, "-m", "pytest", *sel, "-q", "-x"]
         print(f"run_tests: {len(sel)} test files")
+    if (sel == FULL or len(sel) > 1) and importlib.util.find_spec("xdist"):
+        cmd += ["-n", "auto"]
     if plan_only:
         print("\n".join(sel) if sel != FULL else "(all)")
         return 0
