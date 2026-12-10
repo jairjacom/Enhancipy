@@ -152,6 +152,12 @@ public final class Main {
         } catch (OutOfMemoryError e) {
             System.out.println(result(false, "OutOfMemoryError: the patcher ran out of memory", List.of()));
             return PATCH_FAILED;
+        } catch (LinkageError e) {
+            // The engine's own classes or native library are broken (a missing class or method,
+            // a failed static initialiser): the engine failed, not the patch or the bundle.
+            System.out.println(result(false, "engine failed: " + e, List.of()));
+            e.printStackTrace();
+            return ENGINE_INIT_FAILED;
         } catch (Throwable t) {
             System.out.println(result(false, "unexpected failure: " + t, List.of()));
             t.printStackTrace();
