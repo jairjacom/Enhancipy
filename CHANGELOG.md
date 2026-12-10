@@ -1,5 +1,23 @@
 # EnhanciPy Changelog
 
+## [v1.16.0] — strip libs after patching, safer imports
+
+### Added
+
+- **Strip Libs After Patching (.mpp sources).** A new switch in Configure.
+  When on, the patcher removes the CPU architectures your phone does not
+  need after patching, and Optimize Libs no longer rewrites the app before
+  patching. The patcher works on the original file. It is off by default.
+  Reseam sources ignore it.
+
+### Fixed
+
+- **Importing an app no longer changes your original file.** Optimize Libs
+  used to rewrite the APK you picked, so it stopped being the stock app.
+  Imports are now copied into EnhanciPy's own app folder first, and only the
+  copy is optimized or patched. Merged bundles (.apkm, .apks, .xapk) are
+  saved there too, not next to the file you picked.
+
 ## [v1.15.0] — clearer patch logs, fewer dead switches
 
 ### Added

@@ -207,6 +207,14 @@
       "category": "patching",
       "summary": "Every patch log opens with a boxed summary of your device, the app, the patch bundle, how the build is signed and the patch settings, and shows which native-library architectures the app file held when patching started next to the Optimize Libs setting. Reseam logs now match the layout of other sources.",
       "requires": []
+    },
+    {
+      "id": "strip-libs-after-patching",
+      "title": "Strip libs after patching",
+      "since": "v1.16.0",
+      "category": "patching",
+      "summary": "Optional Configure switch for .mpp sources: the patcher removes unused CPU architectures after patching instead of Optimize Libs rewriting the app first, so it works on the original file. Reseam sources ignore it.",
+      "requires": []
     }
   ]
 }
