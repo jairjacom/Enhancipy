@@ -30,6 +30,7 @@ from src.tui.widgets.button_bar import ButtonBar
 
 TOGGLE_KEYS = [
     ("OPTIMIZE_LIBS", "Optimize Libs (RipLibs)", "Strip unused native CPU architecture binaries from APK"),
+    ("CLI_RIPLIB_ANTISPLIT", "Strip Libs After Patching (.mpp sources)", "The patch CLI strips unused CPU architectures after patching, and Optimize Libs no longer rewrites the app first. Reseam sources ignore this"),
     ("LAUNCH_APP_AFTER_MOUNT", "Auto Launch After Mount", "Automatically launch patched application after install/mount"),
     ("ALLOW_APP_VERSION_DOWNGRADE", "Allow Version Downgrades", "Permit installing APK with lower version code"),
     ("USE_PRE_RELEASE", "Use Pre-release Patches", "Fetch and use bleeding-edge pre-release patches & CLI"),

@@ -19,7 +19,7 @@ from textual.app import ComposeResult
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Button, Input, Label, ListItem, ListView
 
-from src.antisplit import antisplit_mgr
+from src.antisplit import antisplit_mgr, optimize_before_patching
 from src.apkmirror import apkmirror_scraper, is_wear_os_listing
 from src.assets import AssetReleaseInfo, assets_mgr
 from src.reseam import ENGINE_RESEAM, ReseamRefusal, bundle_apps, short_key
@@ -525,22 +525,33 @@ class AppSelectScreen(BaseScreen):
                 self.run_import_merge_worker(modal, meta)
                 return
 
-            if meta.extension == "apk" and config.is_on("OPTIMIZE_LIBS"):
+            if meta.extension == "apk":
                 modal = ProgressModal(
-                    "Optimizing Libraries",
-                    "Optimizing native libraries for device architecture...",
+                    "Importing APK",
+                    f"Copying {file_path.name} into the EnhanciPy workspace...",
                 )
                 self.app.push_screen(modal)
-                self.run_import_optimize_worker(modal, meta)
+                self.run_import_apk_worker(modal, meta)
                 return
 
             self._finish_import(meta, meta.file_path)
 
         self.app.push_screen(FilePickerScreen(), handle_file)
 
+    @staticmethod
+    def _staged_apk_path(meta) -> Path:
+        """Workspace home for an imported app: apps/<app>/<version>.apk, as downloads use.
+
+        Imports are worked on here so the file the user picked is never rewritten.
+        """
+        safe = lambda s: s.replace("/", "_").replace("\\", "_").strip() or "app"
+        app_dir = config.workspace_dir / "apps" / safe(meta.app_name)
+        app_dir.mkdir(parents=True, exist_ok=True)
+        return app_dir / f"{safe(meta.version_name)}.apk"
+
     @work(thread=True)
     def run_import_merge_worker(self, modal: ProgressModal, meta) -> None:
-        target_apk = meta.file_path.parent / f"{meta.version_name}.apk"
+        target_apk = self._staged_apk_path(meta)
         try:
             if meta.extension == "apkm":
                 ok = antisplit_mgr.antisplit_apkm(meta.file_path, target_apk)
@@ -560,17 +571,33 @@ class AppSelectScreen(BaseScreen):
             return
 
         final_path = target_apk if target_apk.exists() else meta.file_path
-        if config.is_on("OPTIMIZE_LIBS"):
+        if optimize_before_patching(self._import_engine()):
             antisplit_mgr.optimize_native_libs(final_path)
 
         self.app.call_from_thread(modal.safe_dismiss)
         self.app.call_from_thread(self._finish_import, meta, final_path)
 
     @work(thread=True)
-    def run_import_optimize_worker(self, modal: ProgressModal, meta) -> None:
-        antisplit_mgr.optimize_native_libs(meta.file_path)
+    def run_import_apk_worker(self, modal: ProgressModal, meta) -> None:
+        staged = self._staged_apk_path(meta)
+        try:
+            if staged.resolve() != meta.file_path.resolve():
+                shutil.copy2(meta.file_path, staged)
+        except OSError:
+            self.app.call_from_thread(modal.safe_dismiss)
+            self.app.call_from_thread(
+                self.app.push_screen,
+                MessageDialog("Import Error", f"Could not copy {meta.file_path.name} into the workspace."),
+            )
+            return
+        if optimize_before_patching(self._import_engine()):
+            modal.update_message("Optimizing native libraries for device architecture...")
+            antisplit_mgr.optimize_native_libs(staged)
         self.app.call_from_thread(modal.safe_dismiss)
-        self.app.call_from_thread(self._finish_import, meta, meta.file_path)
+        self.app.call_from_thread(self._finish_import, meta, staged)
+
+    def _import_engine(self) -> str:
+        return ENGINE_RESEAM if getattr(self.release_info, "engine", "") == ENGINE_RESEAM else ""
 
     def _finish_import(self, meta, apk_path: Path) -> None:
         self.app.selected_app = {

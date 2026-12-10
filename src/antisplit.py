@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+from src.config import config
 from src.deps import DependencyBootstrap
 from src.environment import env
 from src.utils import run_command
+from src.reseam import ENGINE_RESEAM
 
 # Internal keystore used only to re-stamp a certificate onto APKs whose
 # original signature was destroyed by this module's own processing (bundle
@@ -425,6 +427,18 @@ class AntiSplitManager:
                 self._sign_for_patching(apk_path)
                 return True
             return False
+
+
+def optimize_before_patching(engine: str = "") -> bool:
+    """True when Optimize Libs should rewrite the APK before the patcher sees it.
+
+    With CLI_RIPLIB_ANTISPLIT on, a .mpp source strips libs inside the patch CLI
+    after patching, so the early rewrite is skipped. Reseam has no CLI and keeps
+    the early rewrite.
+    """
+    if not config.is_on("OPTIMIZE_LIBS"):
+        return False
+    return engine == ENGINE_RESEAM or not config.is_on("CLI_RIPLIB_ANTISPLIT")
 
 
 # Global antisplit manager instance
