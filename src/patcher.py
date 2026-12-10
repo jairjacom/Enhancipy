@@ -512,6 +512,11 @@ class PatcherEngine:
             bytecode_args = ["--bytecode-mode=STRIP_FAST"]
             cmd.extend(bytecode_args)
 
+        # Strip libs inside the CLI after patching (the early Optimize Libs
+        # rewrite is skipped for these sources, see optimize_before_patching)
+        if cfg.patches_file.suffix == ".mpp" and config.is_on("CLI_RIPLIB_ANTISPLIT"):
+            cmd.append(f"--striplibs={env.get_arch()}")
+
         # Patch options map
         options_map: Dict[str, Dict[str, Any]] = {}
         for opt in cfg.patch_options:

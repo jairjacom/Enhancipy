@@ -21,6 +21,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from src.config import config
+from src.environment import env
 from src.features import KeystoreManager
 from src.patcher import KeystoreSetupError, PatchExecutionConfig, PatcherEngine, read_bks_first_alias
 
@@ -254,6 +255,24 @@ class TestRunPatch(_Base):
         config.cli_detection_file.write_text(json.dumps(caps))
         _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
         self.assertIn("--bytecode-mode=STRIP_FAST", cmds[0])
+
+    @NEED_KEYTOOL
+    def test_striplibs_passed_for_mpp_when_cli_riplib_is_on(self):
+        _set_toggle("off")
+        config.set("CLI_RIPLIB_ANTISPLIT", "on")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": False}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertIn(f"--striplibs={env.get_arch()}", cmds[0])
+
+    @NEED_KEYTOOL
+    def test_striplibs_omitted_when_cli_riplib_is_off(self):
+        _set_toggle("off")
+        config.set("CLI_RIPLIB_ANTISPLIT", "off")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": False}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertFalse([a for a in cmds[0] if a.startswith("--striplibs")])
 
     @NEED_KEYTOOL
     def test_cache_without_bytecode_mode_key_is_reprobed(self):

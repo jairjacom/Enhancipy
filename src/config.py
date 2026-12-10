@@ -17,6 +17,7 @@ DEFAULT_CONFIG: Dict[str, str] = {
     "THEME_ID": "cyber_green",
     "THEME": "Cybernetic Green",
     "OPTIMIZE_LIBS": "on",
+    "CLI_RIPLIB_ANTISPLIT": "off",
     "LAUNCH_APP_AFTER_MOUNT": "on",
     "ALLOW_APP_VERSION_DOWNGRADE": "off",
     "SKIP_VERIFICATION": "off",

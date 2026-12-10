@@ -15,7 +15,7 @@ from textual.app import ComposeResult
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
-from src.antisplit import antisplit_mgr
+from src.antisplit import antisplit_mgr, optimize_before_patching
 from src.assets import assets_mgr
 from src.apkmirror import (
     APKMIRROR_BASE,
@@ -363,7 +363,7 @@ class VersionSelectScreen(BaseScreen):
                     MessageDialog("Merge Error", "Failed to merge APKM splits!"),
                 )
                 return
-        elif ext == "apk" and config.is_on("OPTIMIZE_LIBS"):
+        elif ext == "apk" and optimize_before_patching(self.app.selected_app.get("engine", "")):
             modal.update_message(
                 note + "Optimizing native libraries for device architecture..."
             )
