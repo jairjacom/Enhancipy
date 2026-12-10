@@ -6,6 +6,7 @@ and hands it to the Import Patch File flow so it becomes a pinned local source.
 
 from pathlib import Path
 from typing import List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from rich.text import Text
 from textual import work
@@ -84,16 +85,18 @@ class OlderReleasesScreen(BaseScreen[Optional[Tuple[Path, str]]]):
     @work(thread=True)
     def _load_releases(self) -> None:
         result = assets_mgr.fetch_recent_patch_releases(
-            self.source.repository, config.is_on("USE_PRE_RELEASE")
+            self.source.repository, config.is_on("USE_PRE_RELEASE"), host=self.source.host
         )
         self.app.call_from_thread(self._show_releases, result)
 
     def _show_releases(self, result: Optional[List[PatchRelease]]) -> None:
         self.releases = result or []
         if result is None:
-            self._set_message_row(
-                "Couldn't load releases. Check your connection, or add a GitHub token in Settings → GitHub Token."
-            )
+            if self.source.host:
+                msg = f"Couldn't load releases from {urlsplit(self.source.host).netloc}. Check your connection and try again."
+            else:
+                msg = "Couldn't load releases. Check your connection, or add a GitHub token in Settings → GitHub Token."
+            self._set_message_row(msg)
             return
         if not result:
             kind = "pre-release" if config.is_on("USE_PRE_RELEASE") else "stable"

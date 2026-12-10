@@ -19,7 +19,15 @@ import requests
 
 from src.config import config
 from src.environment import env
-from src.sources import SourceInfo, has_patch_bundle, is_prerelease, pick_newest_release, sources_mgr
+from src.sources import (
+    SourceInfo,
+    has_patch_bundle,
+    is_prerelease,
+    pick_newest_release,
+    pick_stable_release,
+    sources_mgr,
+    url_on_host,
+)
 from src import reseam
 from src.utils import (
     DownloadResult,
@@ -480,19 +488,25 @@ class AssetsManager:
     # --- Older patch releases (pinned local import) ---
 
     def fetch_recent_patch_releases(
-        self, repo: str, want_prerelease: bool, limit: int = 5
+        self, repo: str, want_prerelease: bool, limit: int = 5, host: str = ""
     ) -> Optional[List[PatchRelease]]:
         """Return the newest ``limit`` releases of ``repo`` shipping a .mpp file.
 
         Only releases whose prerelease flag matches ``want_prerelease`` are kept.
         Returns None when the request fails; an empty list means no match.
+        A Forgejo ``host`` is asked instead of GitHub, with no token, and also
+        offers ``.reseam`` bundles; a file served from any other site is skipped.
         """
+        if host:
+            url = f"{host}/api/v1/repos/{repo}/releases?limit=50"
+            headers = {"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB}
+            exts: Tuple[str, ...] = (".mpp", reseam.BUNDLE_EXT)
+        else:
+            url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
+            headers = self._get_github_headers()
+            exts = (".mpp",)
         try:
-            r = requests.get(
-                f"https://api.github.com/repos/{repo}/releases?per_page=100",
-                headers=self._get_github_headers(),
-                timeout=8,
-            )
+            r = requests.get(url, headers=headers, timeout=8)
             if r.status_code != 200:
                 return None
             payload = r.json()
@@ -510,7 +524,9 @@ class AssetsManager:
             asset = next(
                 (
                     a for a in (rel.get("assets") or [])
-                    if isinstance(a, dict) and str(a.get("name", "")).endswith(".mpp")
+                    if isinstance(a, dict)
+                    and str(a.get("name", "")).endswith(exts)
+                    and (not host or url_on_host(a.get("browser_download_url", ""), host))
                 ),
                 None,
             )
@@ -753,7 +769,10 @@ class AssetsManager:
                 patches_resolved_via_custom_api = True
 
         if not patches_resolved_via_custom_api:
-            if use_prerelease:
+            headers = {"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB} if src_info.host else headers
+            if src_info.host:
+                patches_api_url = f"{src_info.host}/api/v1/repos/{repo}/releases?limit=30"
+            elif use_prerelease:
                 patches_api_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
             else:
                 patches_api_url = f"https://api.github.com/repos/{repo}/releases/latest"
@@ -762,10 +781,18 @@ class AssetsManager:
                 r = requests.get(patches_api_url, headers=headers, timeout=8)
                 if r.status_code == 200:
                     data = r.json()
-                    release_obj = self._select_github_release(
-                        data, use_prerelease, require_bundle=True, engine=src_info.engine
-                    )
-                    if release_obj is None and not use_prerelease:
+                    if src_info.host:
+                        # Forgejo flags dev builds by tag only: pick like the tag list does.
+                        release_obj = (
+                            pick_newest_release(data, require_bundle=True, engine=src_info.engine)
+                            if use_prerelease
+                            else pick_stable_release(data, src_info.engine)
+                        )
+                    else:
+                        release_obj = self._select_github_release(
+                            data, use_prerelease, require_bundle=True, engine=src_info.engine
+                        )
+                    if release_obj is None and not use_prerelease and not src_info.host:
                         # /releases/latest has no bundle we can run (e.g. a source
                         # that moved to a newer format): walk the release list.
                         r_list = requests.get(
@@ -785,12 +812,18 @@ class AssetsManager:
 
                         if engine == reseam.ENGINE_RESEAM:
                             bundle = reseam.bundle_asset(release_obj)
-                            if bundle:
+                            if bundle and (
+                                not src_info.host
+                                or url_on_host(bundle.get("browser_download_url", ""), src_info.host)
+                            ):
                                 patches_ext = "reseam"
                                 patches_url = bundle.get("browser_download_url", "") or ""
                                 patches_size = int(bundle.get("size", 0))
                                 idx_asset = reseam.index_asset(release_obj) or {}
-                                index_urls = [idx_asset.get("browser_download_url") or src_info.json_url]
+                                idx_url = idx_asset.get("browser_download_url") or ""
+                                if src_info.host and not url_on_host(idx_url, src_info.host):
+                                    idx_url = ""
+                                index_urls = [idx_url or src_info.json_url]
                         else:
                             for asset in release_obj.get("assets", []):
                                 name = asset.get("name", "")
@@ -803,6 +836,8 @@ class AssetsManager:
                                 # Detect actual extension if different
                                 for ext_candidate in ["mpp", "rvp", "jar"]:
                                     if name.endswith(f".{ext_candidate}"):
+                                        if src_info.host and not url_on_host(dl_url, src_info.host):
+                                            break
                                         patches_ext = ext_candidate
                                         patches_url = dl_url
                                         patches_size = sz
@@ -815,7 +850,7 @@ class AssetsManager:
                             # (e.g. an explicit engine override): it is not usable.
                             patches_ver = ""
                             changelog = ""
-                elif r.status_code == 404:
+                elif r.status_code == 404 and not src_info.host:
                     # GitLab fallback (explicit id or repo path as project id)
                     gl_id = src_info.gitlab_id or repo.replace("/", "%2F")
                     gl_url = f"https://gitlab.com/api/v4/projects/{gl_id}/releases"
@@ -845,7 +880,7 @@ class AssetsManager:
             # No GitHub release: the source's index link may itself be a Reseam index.
             index = self._fetch_reseam_index([src_info.json_url])
             entry = reseam.pick_index_release(index, use_prerelease) if index else None
-            if entry:
+            if entry and (not src_info.host or url_on_host(entry.url, src_info.host)):
                 engine = reseam.ENGINE_RESEAM
                 patches_ver = entry.version
                 patches_url = entry.url
@@ -863,6 +898,9 @@ class AssetsManager:
         effective_json_url = sources_mgr.get_effective_json_url(
             source_name, src_info.json_url or "", chosen_prerelease
         )
+
+        if not patches_ver:
+            return None
 
         # 2. Fetch CLI info (channel-aware: filter prereleases when enabled)
         cli_repo = self.resolve_cli_repo(patches_ext, source_name)

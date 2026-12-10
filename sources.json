@@ -31,5 +31,16 @@
       "json": "https://raw.githubusercontent.com/crimera/piko-newx/refs/heads/main/patches-bundle.json",
       "version": null
     }
+  },
+  {
+    "source": "MadKarma",
+    "repository": "reseam-community/madkarma-patches",
+    "host": "https://git.reseam.app",
+    "engine": "reseam",
+    "public_key": "3931c9165ee4266a184ba8c8cdf9e5c4606a4d754fca215045540fb94e4e2929",
+    "api": {
+      "json": "",
+      "version": null
+    }
   }
 ]

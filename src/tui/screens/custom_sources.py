@@ -163,7 +163,7 @@ class CustomSourcesScreen(BaseScreen):
                 )
 
             self.app.push_screen(
-                InputDialog("Custom Source Repository", "Enter GitHub repository (username/repo):", placeholder="e.g. Aunali321/ReVancedExperiments"),
+                InputDialog("Custom Source Repository", "Enter repository (username/repo) or a repository URL:", placeholder="e.g. Aunali321/ReVancedExperiments"),
                 step2_repo,
             )
 
@@ -176,10 +176,10 @@ class CustomSourcesScreen(BaseScreen):
         help_text = (
             "How to add custom sources:\n\n"
             "1. Source Name: Unique identifier for this patcher profile.\n"
-            "2. Repository: Format 'owner/repo' containing patch releases.\n"
+            "2. Repository: 'owner/repo', or paste the repository URL (GitHub or a Forgejo host such as git.reseam.app).\n"
             "3. JSON URL (Optional): Raw link to patches-list.json file.\n"
             "   Adding this speeds up patch metadata loading."
-            "\n\nStarter sources (Anddea, MorpheApp, hoo-dles, NewX) are ordinary sources: "
+            "\n\nStarter sources (Anddea, MorpheApp, hoo-dles, NewX, MadKarma) are ordinary sources: "
             "delete any you don't use and they won't come back after updates. "
             "Imported patch files appear here too and can be deleted the same way."
         )
