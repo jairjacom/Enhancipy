@@ -35,10 +35,9 @@ TOGGLE_KEYS = [
     ("USE_PRE_RELEASE", "Use Pre-release Patches", "Fetch and use bleeding-edge pre-release patches & CLI"),
     ("DISABLE_NETWORK_ACCELERATION", "Disable Network Acceleration", "Use standard downloader instead of aria2c multi-thread"),
     ("Use_CUSTOM_KEYSTORE", "Use Custom Keystore", "Sign patched APK with your custom cryptographic keystore"),
-    ("CLI_RIPLIB_ANTISPLIT", "CLI RipLib / Antisplit Override", "Prefer CLI internal --striplibs / --rip-lib arguments"),
     ("USE_PARALLEL_GC", "Parallel Garbage Collection", "Enable multi-threaded Java ParallelGC engine"),
-    ("CACHE_CLI", "Cache CLI Jar", "Cache downloaded CLI binaries locally across runs"),
-    ("ENABLE_MULTIPATCHER", "Multi-Patcher (Experimental)", "Combine and merge patches from up to 3 sources"),
+    ("CACHE_CLI", "Cache CLI Jar (.mpp sources)", "Cache downloaded CLI binaries locally across runs. Reseam sources need no CLI"),
+    ("ENABLE_MULTIPATCHER", "Multi-Patcher (Experimental, .mpp sources)", "Combine and merge patches from up to 3 sources. Reseam sources ignore this"),
     ("AUTO_UPDATE", "Auto Update", "Automatically check for and install EnhanciPy updates on launch"),
     ("IGNORE_APP_VERSIONS", "Ignore App Versions (Reseam)", "Patch any app version, not just the ones a bundle lists. The app may crash or misbehave"),
     ("LEAVE_OUT_FAILED_PATCHES", "Leave Out Failed Patches (Reseam)", "Skip a failed patch and finish the build. Patches that depend on it may not run, so the app can lack features you chose"),
@@ -48,7 +47,6 @@ TOGGLE_KEYS = [
 RISH_FLAGS = [
     ("SKIP_VERIFICATION", "Skip Signature Verification", "Pass --skip-verification to Rish installer"),
     ("BYPASS_LOW_TARGET_SDK_BLOCK", "Bypass Low Target SDK Block", "Pass --bypass-low-target-sdk-block to Rish installer"),
-    ("FORCE_BACKGROUND_WHITELIST", "Force Background Whitelist", "Automatically grant background runtime whitelist"),
 ]
 
 

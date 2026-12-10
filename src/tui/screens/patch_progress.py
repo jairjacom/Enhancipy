@@ -114,7 +114,7 @@ class PatchProgressScreen(BaseScreen):
             newest = latest_bundle(src_dir)
             patch_bins = [newest] if newest else []
         else:
-            patch_bins = [p for p in patch_files if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
+            patch_bins = [p for p in patch_files if p.suffix.lower() == ".mpp"]
 
         # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
         if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jar):

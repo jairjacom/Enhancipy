@@ -16,19 +16,14 @@ DEFAULT_CONFIG: Dict[str, str] = {
     "SOURCE": "Anddea",
     "THEME_ID": "cyber_green",
     "THEME": "Cybernetic Green",
-    "DARK_THEME": "off",
-    "GREEN_THEME": "on",
     "OPTIMIZE_LIBS": "on",
     "LAUNCH_APP_AFTER_MOUNT": "on",
     "ALLOW_APP_VERSION_DOWNGRADE": "off",
     "SKIP_VERIFICATION": "off",
     "BYPASS_LOW_TARGET_SDK_BLOCK": "off",
-    "CLI_RIPLIB_ANTISPLIT": "off",
     "USE_PARALLEL_GC": "off",
-    "FORCE_BACKGROUND_WHITELIST": "off",
     "CACHE_CLI": "off",
     "ENABLE_MULTIPATCHER": "off",
-    "PREFER_SPLIT_APK": "off",
     "USE_PRE_RELEASE": "off",
     "DISABLE_NETWORK_ACCELERATION": "off",
     "Use_CUSTOM_KEYSTORE": "off",
@@ -195,18 +190,16 @@ class ConfigManager:
                 return json.loads(self.cli_detection_file.read_text(encoding="utf-8"))
             except Exception:
                 pass
-        return {"unsigned": False, "riplib": False, "striplibs": False, "bytecode_mode": False}
+        return {"unsigned": False, "bytecode_mode": False}
 
     def save_cli_capabilities(
-        self, cli_jar_name: str, unsigned: bool, riplib: bool, striplibs: bool, bytecode_mode: bool = False
+        self, cli_jar_name: str, unsigned: bool, bytecode_mode: bool = False
     ) -> None:
         """Save CLI capability detection for the named CLI jar."""
         try:
             data = {
                 "cli_jar": cli_jar_name,
                 "unsigned": unsigned,
-                "riplib": riplib,
-                "striplibs": striplibs,
                 "bytecode_mode": bytecode_mode,
             }
             self.cli_detection_file.write_text(json.dumps(data, indent=2), encoding="utf-8")

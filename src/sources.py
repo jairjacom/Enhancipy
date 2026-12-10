@@ -29,7 +29,7 @@ def has_patch_bundle(release: Any, engine: str = "") -> bool:
     """True when a GitHub release ships a patches file the source's engine can run.
 
     ``engine`` is the source's explicit engine override: "reseam" wants only a
-    Reseam bundle, any other value only the jar-based bundles, "" (auto) either.
+    Reseam bundle, any other value only a Morphe ``.mpp`` bundle, "" (auto) either.
     """
     if not isinstance(release, dict):
         return False
@@ -37,12 +37,10 @@ def has_patch_bundle(release: Any, engine: str = "") -> bool:
     jar_ok = engine != ENGINE_RESEAM
     for asset in release.get("assets") or []:
         name = str(asset.get("name", ""))
-        if name.endswith(".asc") or name.endswith("-sources.jar"):
-            continue
         if name.endswith(BUNDLE_EXT):
             if reseam_ok:
                 return True
-        elif name.endswith((".mpp", ".rvp", ".jar")) and jar_ok:
+        elif name.endswith(".mpp") and jar_ok:
             return True
     return False
 
@@ -556,18 +554,6 @@ class SourcesManager:
         except Exception:
             return "", 0
 
-    def fetch_revanced_custom_api_version(self, use_prerelease: bool = False) -> str:
-        """Fetch version from official ReVanced API."""
-        url = "https://api.revanced.app/v5/patches/prerelease" if use_prerelease else "https://api.revanced.app/v5/patches"
-        try:
-            r = requests.get(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB}, timeout=5)
-            if r.status_code == 200:
-                data = r.json()
-                return data.get("version", "")
-        except Exception:
-            pass
-        return ""
-
     def fetch_gitlab_tag(self, gitlab_id: str) -> str:
         """Fetch tag from GitLab releases API."""
         url = f"https://gitlab.com/api/v4/projects/{gitlab_id}/releases"
@@ -665,23 +651,16 @@ class SourcesManager:
         latest = ""
         prerelease = ""
 
-        if source_info.source == "ReVanced":
-            latest = self.fetch_revanced_custom_api_version(False)
-            prerelease = self.fetch_revanced_custom_api_version(True)
-            if not latest and not prerelease:
-                latest, _ = self.fetch_latest_tag(source_info.repository, source_info.engine)
-                prerelease, _ = self.fetch_prerelease_tag(source_info.repository, source_info.engine)
+        tag, status_code = self.fetch_latest_tag(source_info.repository, source_info.engine, source_info.host)
+        if status_code == 404 and not source_info.host:
+            # Try GitLab
+            gl_id = source_info.gitlab_id or source_info.repository.replace("/", "%2F")
+            tag = self.fetch_gitlab_tag(gl_id)
+            latest = tag
+            prerelease = tag
         else:
-            tag, status_code = self.fetch_latest_tag(source_info.repository, source_info.engine, source_info.host)
-            if status_code == 404 and not source_info.host:
-                # Try GitLab
-                gl_id = source_info.gitlab_id or source_info.repository.replace("/", "%2F")
-                tag = self.fetch_gitlab_tag(gl_id)
-                latest = tag
-                prerelease = tag
-            else:
-                latest = tag
-                prerelease, _ = self.fetch_prerelease_tag(source_info.repository, source_info.engine, source_info.host)
+            latest = tag
+            prerelease, _ = self.fetch_prerelease_tag(source_info.repository, source_info.engine, source_info.host)
 
         return latest, prerelease
 

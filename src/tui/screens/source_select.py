@@ -13,7 +13,7 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
-from src.assets import BundleManifest, assets_mgr
+from src.assets import MORPHE_CLI_REPO, BundleManifest, assets_mgr
 from src.config import config
 from src.reseam import ENGINE_RESEAM
 from src.sources import SourceInfo, sanitize_local_source_name, sources_mgr
@@ -344,7 +344,7 @@ class SourceSelectScreen(BaseScreen):
             if not ok:
                 modal.update_message("Downloading latest Morphe CLI...")
                 rel = assets_mgr.fetch_latest_cli_release(
-                    assets_mgr.resolve_cli_repo("mpp", name),
+                    MORPHE_CLI_REPO,
                     config.is_on("USE_PRE_RELEASE"),
                 )
                 if rel and rel[1]:

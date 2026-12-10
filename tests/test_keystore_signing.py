@@ -204,8 +204,6 @@ class TestRunPatch(_Base):
         with mock.patch("src.patcher.shutil.which", return_value="/usr/bin/java"), \
              mock.patch("src.patcher.env.detect_java_version", return_value=("21", "")), \
              mock.patch("src.patcher.env.get_memory_info", return_value=(4096, 4096, "4 GB")), \
-             mock.patch("src.patcher.assets_mgr.get_patches_extension", return_value=".mpp"), \
-             mock.patch("src.patcher.assets_mgr.resolve_cli_repo", return_value="x/y"), \
              mock.patch("src.patcher.assets_mgr.detect_cli_capabilities", probe), \
              mock.patch("src.patcher.subprocess.Popen", side_effect=fake_popen):
             result = self.engine.run_patch(cfg)
@@ -224,9 +222,9 @@ class TestRunPatch(_Base):
     def test_stale_capability_cache_is_reprobed_for_the_actual_jar(self):
         _set_toggle("off")
         config.cli_detection_file.write_text(json.dumps(
-            {"cli_jar": "CLI-a.jar", "unsigned": True, "riplib": False, "striplibs": False}
+            {"cli_jar": "CLI-a.jar", "unsigned": True}
         ))
-        fresh = {"cli_jar": "CLI-b.jar", "unsigned": False, "riplib": False, "striplibs": False}
+        fresh = {"cli_jar": "CLI-b.jar", "unsigned": False}
         _, cmds, probe = self._run(self._cfg("CLI-b.jar"), probe_result=fresh)
         probe.assert_called_once_with(self.tmp / "CLI-b.jar")
         self.assertEqual(len(cmds), 1)
@@ -235,7 +233,7 @@ class TestRunPatch(_Base):
     def test_matching_capability_cache_is_not_reprobed(self):
         _set_toggle("off")
         config.cli_detection_file.write_text(json.dumps(
-            {"cli_jar": "CLI-b.jar", "unsigned": False, "riplib": False, "striplibs": False, "bytecode_mode": False}
+            {"cli_jar": "CLI-b.jar", "unsigned": False, "bytecode_mode": False}
         ))
         _, cmds, probe = self._run(self._cfg("CLI-b.jar"))
         probe.assert_not_called()
@@ -244,7 +242,7 @@ class TestRunPatch(_Base):
     @NEED_KEYTOOL
     def test_bytecode_mode_flag_omitted_when_cli_rejects_it(self):
         _set_toggle("off")
-        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": False}
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": False}
         config.cli_detection_file.write_text(json.dumps(caps))
         _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
         self.assertFalse([a for a in cmds[0] if a.startswith("--bytecode-mode")])
@@ -252,7 +250,7 @@ class TestRunPatch(_Base):
     @NEED_KEYTOOL
     def test_bytecode_mode_flag_passed_when_cli_supports_it(self):
         _set_toggle("off")
-        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": True}
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": True}
         config.cli_detection_file.write_text(json.dumps(caps))
         _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
         self.assertIn("--bytecode-mode=STRIP_FAST", cmds[0])
@@ -261,9 +259,9 @@ class TestRunPatch(_Base):
     def test_cache_without_bytecode_mode_key_is_reprobed(self):
         _set_toggle("off")
         config.cli_detection_file.write_text(json.dumps(
-            {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False}
+            {"cli_jar": "CLI-b.jar", "unsigned": True}
         ))
-        fresh = {"cli_jar": "CLI-b.jar", "unsigned": True, "riplib": False, "striplibs": False, "bytecode_mode": True}
+        fresh = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": True}
         _, cmds, probe = self._run(self._cfg("CLI-b.jar"), probe_result=fresh)
         probe.assert_called_once_with(self.tmp / "CLI-b.jar")
         self.assertIn("--bytecode-mode=STRIP_FAST", cmds[0])
@@ -274,7 +272,7 @@ class TestRunPatch(_Base):
         (ks.keystore_dir / "a.p12").write_bytes(b"x")
         ks.keystore_json.write_text(json.dumps({"a.p12": {
             "alias": "a", "keystore_password": "pw", "keystore_type": "PKCS12"}}))
-        caps = {"cli_jar": "CLI-b.jar", "unsigned": False, "riplib": False, "striplibs": False}
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": False}
         config.cli_detection_file.write_text(json.dumps(caps))
         _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
         (arg,) = [a for a in cmds[0] if a.startswith("--keystore=")]

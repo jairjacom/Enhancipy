@@ -11,12 +11,13 @@ import struct
 import subprocess
 import tempfile
 import time
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from src import reseam
-from src.assets import assets_mgr
+from src.assets import MORPHE_CLI_REPO, assets_mgr
 from src.config import config
 from src.environment import env
 from src.features import ActiveKeystore, KeystoreManager
@@ -158,6 +159,26 @@ CLI_MIN_JAVA_VERSION: Dict[str, int] = {
 }
 
 
+def native_libs_line(apk: Path) -> str:
+    """Log text: the native-lib ABIs inside the APK about to be patched, plus the Optimize Libs setting.
+
+    The CLI's own "Stripping libs" lines list its default ABIs, so they say nothing
+    about whether Optimize Libs or the bundle merge already trimmed the input.
+    """
+    setting = "on" if config.is_on("OPTIMIZE_LIBS") else "off"
+    try:
+        with zipfile.ZipFile(apk) as z:
+            counts: Dict[str, int] = {}
+            for name in z.namelist():
+                parts = name.split("/")
+                if len(parts) >= 3 and parts[0] == "lib":
+                    counts[parts[1]] = counts.get(parts[1], 0) + 1
+    except (OSError, zipfile.BadZipFile):
+        return f"input APK unreadable; Optimize Libs: {setting}"
+    abis = ", ".join(f"{abi} ({n} files)" for abi, n in sorted(counts.items())) or "none"
+    return f"{abis} in input APK; Optimize Libs: {setting}"
+
+
 def input_apk_for(app_info: Dict[str, Any], workspace_dir: Path) -> Path:
     """The APK that gets patched: the one the app flow produced, else the workspace copy of this version."""
     chosen = app_info.get("apk_path") or app_info.get("imported_file")
@@ -184,7 +205,7 @@ class PatchExecutionConfig:
 
 
 class PatcherEngine:
-    """Executes the ReVanced / Morphe / Inotia CLI patcher with JVM tuning."""
+    """Executes the Morphe CLI patcher with JVM tuning."""
 
     def __init__(self, workspace_dir: Optional[Path] = None):
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
@@ -269,7 +290,6 @@ class PatcherEngine:
         heap_mb: int,
         gc_mode: str,
         jvm_args: List[str],
-        lib_args: List[str],
         bytecode_args: List[str],
         signing_args: List[str],
         patch_args: List[str],
@@ -301,6 +321,7 @@ class PatcherEngine:
             f"║ CLI               : {cfg.cli_jar.name}",
             f"║ Patches           : {cfg.patches_file.name}",
             f"║ Source            : {cfg.source_name}",
+            f"║ Native libs       : {native_libs_line(cfg.input_apk_path)}",
             "╠═══════════════════════════════════════════════════════════════╣",
             "║ JVM ARGUMENTS",
             "╠═══════════════════════════════════════════════════════════════╣",
@@ -309,10 +330,6 @@ class PatcherEngine:
             header.append(f"║ {arg}")
 
         header.extend([
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ LIB OPTIMIZATION ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ {' '.join(lib_args) if lib_args else 'None'}",
             "╠═══════════════════════════════════════════════════════════════╣",
             "║ BYTECODE MODE ARGUMENTS",
             "╠═══════════════════════════════════════════════════════════════╣",
@@ -373,6 +390,7 @@ class PatcherEngine:
                 f"Available RAM : {specs.available_ram_mb} MB, heap {heap_mb} MB, {gc_mode}",
                 f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
                 f"Source        : {cfg.source_name}",
+                f"Native libs   : {native_libs_line(cfg.input_apk_path)}",
                 f"Bundle        : {cfg.patches_file.name}",
                 f"Patches       : {len(enabled_ids)} selected",
                 "",
@@ -434,8 +452,7 @@ class PatcherEngine:
             return False, "Java runtime (OpenJDK 17/21/25) not found in PATH!"
         java_ver_str, _ = env.detect_java_version(refresh=True)
 
-        patches_ext = assets_mgr.get_patches_extension(cfg.source_name)
-        cli_repo = assets_mgr.resolve_cli_repo(patches_ext, cfg.source_name)
+        cli_repo = MORPHE_CLI_REPO
         min_java = CLI_MIN_JAVA_VERSION.get(cli_repo)
         if min_java is not None:
             if java_ver_str.isdigit() and int(java_ver_str) < min_java:
@@ -471,22 +488,6 @@ class PatcherEngine:
             return False, str(e)
         cmd.extend(signing_args)
 
-        # Verification args
-        verification_args = []
-        if cfg.source_name == "ReVanced":
-            verification_args = ["--bypass-verification"]
-            cmd.extend(verification_args)
-
-        # Lib optimization args
-        lib_args = []
-        arch = env.get_arch()
-        if config.is_on("CLI_RIPLIB_ANTISPLIT"):
-            if caps.get("striplibs"):
-                lib_args = [f"--striplibs={arch}"]
-            elif caps.get("riplib"):
-                lib_args = [f"--rip-lib={arch}"]
-        cmd.extend(lib_args)
-
         # Bytecode mode args (Morphe CLI before 2.5.0-dev.2 only; later CLIs
         # reject the option as unknown)
         bytecode_args = []
@@ -520,7 +521,7 @@ class PatcherEngine:
 
         # Write log header
         self.write_log_header(
-            cfg, heap_mb, gc_mode, jvm_args, lib_args, bytecode_args, signing_args, patch_args
+            cfg, heap_mb, gc_mode, jvm_args, bytecode_args, signing_args, patch_args
         )
 
         # Execute process and stream logs
