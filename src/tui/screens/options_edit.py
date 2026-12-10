@@ -118,7 +118,9 @@ class OptionsEditScreen(BaseScreen):
                 filtered.append(entry)
 
         self.options_list = filtered
-        reset = patches_mgr.apply_saved_option_values(source_name, pkg_name, self.options_list)
+        reset = patches_mgr.apply_saved_option_values(
+            source_name, pkg_name, self.options_list, by_id=app_info.get("engine") == ENGINE_RESEAM
+        )
         self.populate_options(persist=False)
         if reset:
             # Drop the stale paths from disk too, then tell the user why.

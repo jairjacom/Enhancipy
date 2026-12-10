@@ -295,11 +295,12 @@ class PatchSelectScreen(BaseScreen):
                 "Fetch the source's patches again from Patch App, then retry.",
             ))
             return
-        if patches_mgr.reset_name_selection(source_name):
+        if patches_mgr.begin_id_selection(source_name):
             self.app.push_screen(MessageDialog(
-                "Patch selection reset",
-                f"{source_name} now chooses patches by id, so the patches you picked before are gone. "
-                "The bundle's defaults are selected; pick again and your choice is remembered from now on.",
+                "Patch selection",
+                f"{source_name} now chooses patches by id, so the patches you picked for its other channel "
+                "do not carry over (they are kept for that channel). The bundle's defaults are selected; "
+                "pick again and your choice is remembered from now on.",
             ))
         try:
             self.query_one("#patch-source-label", Label).update(
@@ -372,7 +373,7 @@ class PatchSelectScreen(BaseScreen):
         self._apply_family()
 
         pkg_name = getattr(self.app, "selected_app", {}).get("pkgName", "")
-        saved = patches_mgr.get_enabled_patches_for_pkg(config.get("SOURCE", "Anddea"), pkg_name, [])
+        saved = patches_mgr.get_enabled_patches_for_pkg(config.get("SOURCE", "Anddea"), pkg_name, [], by_id=True)
         members = {p["name"] for p in every}
         self.enabled_patches = (saved & members) or (defaults & members)
         self.filter_and_display()

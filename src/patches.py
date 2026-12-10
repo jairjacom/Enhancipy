@@ -41,14 +41,22 @@ class PatchesManager:
             return "&".join(multi_sources)
         return source_name
 
-    def get_patches_file(self, source_name: str, multi_sources: Optional[List[str]] = None) -> Path:
-        """Get the storage path for saved patches JSON."""
-        key = self._get_storage_key(source_name, multi_sources)
-        return self.storage_dir / f"{key}-patches.json"
+    def get_patches_file(
+        self, source_name: str, multi_sources: Optional[List[str]] = None, by_id: bool = False
+    ) -> Path:
+        """Get the storage path for saved patches JSON.
 
-    def load_saved_patches(self, source_name: str, multi_sources: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        A Reseam source selects patches by id, every other engine by name. Both can belong to
+        one source (Anddea's stable channel is .mpp, its dev channel .reseam), so they never share a file.
+        """
+        key = self._get_storage_key(source_name, multi_sources)
+        return self.storage_dir / f"{key}-{'reseam-' if by_id else ''}patches.json"
+
+    def load_saved_patches(
+        self, source_name: str, multi_sources: Optional[List[str]] = None, by_id: bool = False
+    ) -> List[Dict[str, Any]]:
         """Load saved patches JSON from storage."""
-        fpath = self.get_patches_file(source_name, multi_sources)
+        fpath = self.get_patches_file(source_name, multi_sources, by_id)
         if fpath.exists():
             try:
                 data = json.loads(fpath.read_text(encoding="utf-8"))
@@ -58,9 +66,12 @@ class PatchesManager:
                 pass
         return []
 
-    def save_patches(self, source_name: str, patches_data: List[Dict[str, Any]], multi_sources: Optional[List[str]] = None) -> bool:
+    def save_patches(
+        self, source_name: str, patches_data: List[Dict[str, Any]],
+        multi_sources: Optional[List[str]] = None, by_id: bool = False,
+    ) -> bool:
         """Save enabled patches and options to storage."""
-        fpath = self.get_patches_file(source_name, multi_sources)
+        fpath = self.get_patches_file(source_name, multi_sources, by_id)
         fpath.parent.mkdir(parents=True, exist_ok=True)
         try:
             fpath.write_text(json.dumps(patches_data, indent=2), encoding="utf-8")
@@ -74,9 +85,10 @@ class PatchesManager:
         pkg_name: str,
         available_patches_meta: List[Dict[str, Any]],
         multi_sources: Optional[List[str]] = None,
+        by_id: bool = False,
     ) -> Set[str]:
-        """Get the set of enabled patch names for a package."""
-        saved = self.load_saved_patches(source_name, multi_sources)
+        """Get the set of enabled patch names (ids when by_id) for a package."""
+        saved = self.load_saved_patches(source_name, multi_sources, by_id)
         for entry in saved:
             if entry.get("pkgName") == pkg_name:
                 return set(entry.get("patches", []))
@@ -145,7 +157,7 @@ class PatchesManager:
         by_id: bool = False,
     ) -> bool:
         """Update saved selection for a package and persist to storage."""
-        saved = self.load_saved_patches(source_name, multi_sources)
+        saved = self.load_saved_patches(source_name, multi_sources, by_id)
         
         # Build options to persist for enabled patches
         persisted_options = []
@@ -172,7 +184,6 @@ class PatchesManager:
             if entry.get("pkgName") == pkg_name:
                 entry["patches"] = sorted(list(enabled_patches))
                 entry["options"] = persisted_options
-                self._mark_key(entry, by_id)
                 found = True
                 break
 
@@ -182,10 +193,9 @@ class PatchesManager:
                 "patches": sorted(list(enabled_patches)),
                 "options": persisted_options,
             }
-            self._mark_key(entry, by_id)
             saved.append(entry)
 
-        return self.save_patches(source_name, saved, multi_sources)
+        return self.save_patches(source_name, saved, multi_sources, by_id)
 
     def save_patch_selection(
         self,
@@ -196,37 +206,27 @@ class PatchesManager:
         by_id: bool = False,
     ) -> bool:
         """Persist only the enabled patch names, leaving saved options alone."""
-        saved = self.load_saved_patches(source_name, multi_sources)
+        saved = self.load_saved_patches(source_name, multi_sources, by_id)
         for entry in saved:
             if entry.get("pkgName") == pkg_name:
                 entry["patches"] = sorted(enabled_patches)
-                self._mark_key(entry, by_id)
                 break
         else:
             entry = {"pkgName": pkg_name, "patches": sorted(enabled_patches), "options": []}
-            self._mark_key(entry, by_id)
             saved.append(entry)
-        return self.save_patches(source_name, saved, multi_sources)
+        return self.save_patches(source_name, saved, multi_sources, by_id)
 
-    @staticmethod
-    def _mark_key(entry: Dict[str, Any], by_id: bool) -> None:
-        """Record what the entry's patch list is keyed by: ids (Reseam sources) or names (every other engine)."""
-        if by_id:
-            entry["keyedBy"] = "id"
-        else:
-            entry.pop("keyedBy", None)
+    def begin_id_selection(self, source_name: str, multi_sources: Optional[List[str]] = None) -> bool:
+        """True the first time a source is chosen by id while it still has name-keyed picks.
 
-    def reset_name_selection(self, source_name: str, multi_sources: Optional[List[str]] = None) -> bool:
-        """Drop saved selections that are keyed by patch name; a Reseam source selects by id.
-
-        True when something was dropped, so the caller can tell the user once: afterwards
-        nothing name-keyed is left to drop.
+        The name-keyed file stays for the source's other channel; the id-keyed file starts empty,
+        which is also what makes this True only once.
         """
-        saved = self.load_saved_patches(source_name, multi_sources)
-        kept = [e for e in saved if e.get("keyedBy") == "id"]
-        if len(kept) == len(saved):
+        if self.get_patches_file(source_name, multi_sources, True).exists():
             return False
-        self.save_patches(source_name, kept, multi_sources)
+        if not self.load_saved_patches(source_name, multi_sources):
+            return False
+        self.save_patches(source_name, [], multi_sources, True)
         return True
 
     @staticmethod
@@ -240,6 +240,7 @@ class PatchesManager:
         pkg_name: str,
         options_list: List[Dict[str, Any]],
         multi_sources: Optional[List[str]] = None,
+        by_id: bool = False,
     ) -> List[str]:
         """Fill options_list with the user's saved values (in place).
 
@@ -247,7 +248,7 @@ class PatchesManager:
         and the option keeps its default. Returns the titles of those options.
         """
         saved_map: Dict[Tuple[str, str], Any] = {}
-        for entry in self.load_saved_patches(source_name, multi_sources):
+        for entry in self.load_saved_patches(source_name, multi_sources, by_id):
             if entry.get("pkgName") == pkg_name:
                 for o in entry.get("options", []):
                     if o.get("patchName") and o.get("key"):

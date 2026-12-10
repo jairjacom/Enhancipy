@@ -127,20 +127,24 @@ class TestSelectionStorage(unittest.TestCase):
             pm.save_patch_selection("S", "com.a", {"x.one"}, by_id=True)
             pm.save_patch_selection("S", "com.b", {"x.two"}, by_id=True)
             pm.save_patch_selection("Other", "com.a", {"Name"})
-            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.a", []), {"x.one"})
-            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.b", []), {"x.two"})
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.a", [], by_id=True), {"x.one"})
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.b", [], by_id=True), {"x.two"})
             self.assertEqual(pm.get_enabled_patches_for_pkg("Other", "com.a", []), {"Name"})
 
-    def test_name_keyed_selections_are_dropped_once_and_id_keyed_ones_survive(self):
+    def test_id_and_name_selections_never_share_a_file_and_the_notice_comes_once(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             pm = PatchesManager(Path(td))
-            pm.save_patch_selection("S", "com.old", {"Remove Ads"})  # saved before v5, by name
-            pm.save_patch_selection("S", "com.new", {"x.one"}, by_id=True)
-            self.assertTrue(pm.reset_name_selection("S"))
-            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.new", []), {"x.one"})
-            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.old", []), set())
-            self.assertFalse(pm.reset_name_selection("S"))
+            pm.save_patch_selection("S", "com.old", {"Remove Ads"})  # a name-keyed pick (stable channel)
+            self.assertTrue(pm.begin_id_selection("S"))
+            self.assertFalse(pm.begin_id_selection("S"))
+            pm.save_patch_selection("S", "com.old", {"x.one"}, by_id=True)
+            pm.save_patch_selection("S", "com.late", {"Hide Ads"})  # saved later on the stable channel
+            self.assertFalse(pm.begin_id_selection("S"))  # no second notice, nothing wiped
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.old", [], by_id=True), {"x.one"})
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.old", []), {"Remove Ads"})
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.late", []), {"Hide Ads"})
+            self.assertEqual(pm.get_enabled_patches_for_pkg("S", "com.late", [], by_id=True), set())
 
     def test_other_sources_files_keep_their_exact_shape(self):
         import tempfile
@@ -227,6 +231,7 @@ class TestPatchScreen(RuntimeCase):
             target.start()
             self.addCleanup(target.stop)
         patches_mgr.save_patches(SOURCE, [])
+        patches_mgr.get_patches_file(SOURCE, by_id=True).unlink(missing_ok=True)
         previous = config.get("SOURCE", "Anddea")
         self.addCleanup(config.set, "SOURCE", previous)
 
@@ -292,9 +297,9 @@ class TestPatchScreen(RuntimeCase):
             screen.action_select_all()
 
         self.open_screen(first)
-        saved = patches_mgr.load_saved_patches(SOURCE)
+        saved = patches_mgr.load_saved_patches(SOURCE, by_id=True)
         self.assertEqual(saved[0]["patches"], ["yt.ads", "yt.old", "yt.theme"])
-        self.assertEqual(saved[0]["keyedBy"], "id")
+        self.assertEqual(patches_mgr.load_saved_patches(SOURCE), [])  # the name-keyed file is untouched
 
         async def second(app, pilot):
             screen = await self.loaded(app, pilot)
