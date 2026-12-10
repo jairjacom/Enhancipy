@@ -1450,6 +1450,56 @@ class AssetsManager:
         target_file.write_text(json.dumps(result_list, indent=2), encoding="utf-8")
         return result_list
 
+    # --- Which CLI runs a source's bundle ---
+
+    def _newest_bundle_version(self, source_name: str) -> str:
+        """Version of the newest downloaded bundle of a source ("" when it has none)."""
+        bundles = [
+            p for p in (self.assets_dir / source_name).glob("Patches-*.*")
+            if p.suffix.lower() in (".jar", ".rvp", ".mpp")
+        ]
+        if not bundles:
+            return ""
+        return max(bundles, key=lambda p: p.stat().st_mtime).stem.removeprefix("Patches-")
+
+    def remember_cli(self, source_name: str, cli_jar: Path, patches_version: str) -> None:
+        """Record the CLI that listed this source's bundle, for the patch step and version lookups.
+
+        A file of its own: the source's .data is rewritten on every release fetch.
+        """
+        memory = self.assets_dir / source_name / ".cli"
+        memory.parent.mkdir(parents=True, exist_ok=True)
+        memory.write_text(json.dumps({"cli": cli_jar.name, "patches": patches_version}), encoding="utf-8")
+
+    def cli_for_source(self, source_name: str) -> Optional[Path]:
+        """The CLI jar to run a non-Reseam, non-imported source's bundle with.
+
+        The CLI that listed the current bundle, else the CLI the last release fetch resolved,
+        else the newest CLI file. File age alone picks a stale dev CLI after Use Pre-release is
+        turned off, or one that cannot load the bundle.
+        """
+        try:
+            memory = json.loads((self.assets_dir / source_name / ".cli").read_text(encoding="utf-8"))
+            remembered = self.assets_dir / str(memory["cli"])
+            if memory["patches"] == self._newest_bundle_version(source_name) and remembered.exists():
+                return remembered
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+        try:
+            for line in (self.assets_dir / ".data").read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                if key == "CLI_VERSION":
+                    version = value.strip().strip("'")
+                    resolved = self.assets_dir / f"CLI-{version}.jar"
+                    if resolved.exists():
+                        return resolved
+        except OSError:
+            pass
+
+        jars = list(self.assets_dir.glob("CLI-*.jar"))
+        return max(jars, key=lambda p: p.stat().st_mtime) if jars else None
+
     def target_versions(self, source_name: str, pkg_name: str) -> Dict[str, str]:
         """Versions the installed patches bundle targets for pkg_name, via CLI
         list-versions: {version: build code for this device's ABI ("" if unknown)}.
@@ -1461,14 +1511,13 @@ class AssetsManager:
         local_src = sources_mgr.get_local_source(source_name)
         if local_src:
             pinned, _ = self.select_cli_for_bundle(local_src.patcher_version)
-            cli_jars = [pinned] if pinned else []
+            cli_jar = pinned
         else:
-            cli_jars = list(self.assets_dir.glob("CLI-*.jar"))
+            cli_jar = self.cli_for_source(source_name)
         src_dir = self.assets_dir / source_name
         bundles = [p for p in src_dir.glob("Patches-*.*") if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
-        if not cli_jars or not bundles or not shutil.which("java"):
+        if not cli_jar or not bundles or not shutil.which("java"):
             return {}
-        cli_jar = max(cli_jars, key=lambda p: p.stat().st_mtime)
         bundle = max(bundles, key=lambda p: p.stat().st_mtime)
         cmd = ["java", "-jar", str(cli_jar), "list-versions", f"--patches={bundle}", "-u"]
         if source_name == "ReVanced":
@@ -1530,19 +1579,33 @@ class AssetsManager:
                 f"Parsing JSON file for {source_name} patches from CLI Output.\n"
                 f"This might take some time."
             )
-        cli_jar = self.assets_dir / f"CLI-{release_info.cli_version}.jar"
         patches_file = (
             src_dir / f"Patches-{release_info.patches_version}.{release_info.patches_ext}"
         )
 
-        return self.parse_patches_json_from_cli(
-            cli_jar,
-            patches_file,
-            source_name,
-            json_target,
-            progress_callback=parse_progress_callback,
-            cancel_event=cancel_event,
+        # The resolved CLI first, then the other installed ones newest first: the newest
+        # CLI can fail to load a bundle (missing class in its patcher) that an older one lists.
+        resolved = self.assets_dir / f"CLI-{release_info.cli_version}.jar"
+        others = sorted(
+            (p for p in self.assets_dir.glob("CLI-*.jar") if p != resolved),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
         )
+        for cli_jar in [resolved, *others]:
+            result = self.parse_patches_json_from_cli(
+                cli_jar,
+                patches_file,
+                source_name,
+                json_target,
+                progress_callback=parse_progress_callback,
+                cancel_event=cancel_event,
+            )
+            if result:
+                self.remember_cli(source_name, cli_jar, release_info.patches_version)
+                return result
+            if cancel_event is not None and cancel_event.is_set():
+                return None
+        return None
 
     # --- Delete Assets ---
 

@@ -95,16 +95,16 @@ class PatchProgressScreen(BaseScreen):
             self._show_reused_patch_state()
             return
 
-        # Find CLI and Patches. Multiple versions can accumulate on disk
-        # across updates; the most recently downloaded one is the current
-        # release, so pick by mtime rather than an arbitrary glob order.
+        # Find CLI and Patches. Multiple versions can accumulate on disk across updates, so the
+        # CLI is the one that listed this source's bundle (see AssetsManager.cli_for_source), not
+        # the newest file; the bundle is the most recently downloaded one.
         local_src = sources_mgr.get_local_source(source_name)
         if local_src:
             # Imported bundle: use the same CLI that generated its patch list.
             pinned, _ = assets_mgr.select_cli_for_bundle(local_src.patcher_version)
-            cli_jars = [pinned] if pinned else []
+            cli_jar = pinned
         else:
-            cli_jars = list(assets_mgr.assets_dir.glob("CLI-*.jar"))
+            cli_jar = assets_mgr.cli_for_source(source_name)
         src_dir = assets_mgr.assets_dir / source_name
         patch_files = list(src_dir.glob("Patches-*.*"))
         # The app list says which engine this app came from; never mix formats by file age
@@ -117,14 +117,14 @@ class PatchProgressScreen(BaseScreen):
             patch_bins = [p for p in patch_files if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
 
         # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
-        if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jars):
+        if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jar):
             self.app.push_screen(
                 MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
             )
             return
 
         latest_patch_bin = max(patch_bins, key=lambda p: p.stat().st_mtime)
-        latest_cli_jar = None if want_reseam else max(cli_jars, key=lambda p: p.stat().st_mtime)
+        latest_cli_jar = None if want_reseam else cli_jar
 
         cfg = PatchExecutionConfig(
             source_name=source_name,
