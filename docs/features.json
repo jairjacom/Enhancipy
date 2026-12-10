@@ -199,6 +199,14 @@
       "category": "sources",
       "summary": "A source can live on a Forgejo site such as git.reseam.app, not only GitHub. Paste the repository link when you add a source. MadKarma's patches come ready-made as a starter source. Your GitHub token is never sent to another site, and files from any other site are refused.",
       "requires": []
+    },
+    {
+      "id": "clear-patch-logs",
+      "title": "Clearer patch logs",
+      "since": "v1.15.0",
+      "category": "patching",
+      "summary": "Every patch log opens with a boxed summary of your device, the app, the patch bundle, how the build is signed and the patch settings, and shows which native-library architectures the app file held when patching started next to the Optimize Libs setting. Reseam logs now match the layout of other sources.",
+      "requires": []
     }
   ]
 }

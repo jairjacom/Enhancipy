@@ -1,5 +1,27 @@
 # EnhanciPy Changelog
 
+## [v1.15.0] — clearer patch logs, fewer dead switches
+
+### Added
+
+- **Clearer patch logs.** The patch log for Reseam sources now opens with the
+  same boxed summary as other sources: your device, the app, the bundle and
+  engine versions, how the build is signed, and the patch settings. Both
+  kinds of log also show which native-library architectures the app file
+  held when patching started, next to the Optimize Libs setting, so you can
+  tell whether libraries were already trimmed.
+
+### Fixed
+
+- **Switches that did nothing are gone.** Force Background Whitelist, the CLI
+  RipLib override (it repeated Optimize Libs), and two hidden leftovers no
+  longer clutter Configure.
+- **Clearer labels.** Multi-Patcher and Cache CLI Jar now say they apply to
+  `.mpp` sources, not Reseam ones.
+- **Old patch file types are no longer offered.** Only `.mpp` and Reseam
+  patch files are used. A release that ships only the older `.rvp` or `.jar`
+  files is treated as having nothing usable, instead of failing later.
+
 ## [v1.14.0] — Sources on Forgejo sites (MadKarma)
 
 ### Added
