@@ -291,11 +291,6 @@ def get_current_theme() -> ThemeInfo:
     if theme_id and theme_id in THEME_MAP:
         return THEME_MAP[theme_id]
 
-    # Fallback to GREEN_THEME legacy toggle
-    if config.is_on("GREEN_THEME"):
-        return THEME_MAP["cyber_green"]
-    elif config.is_on("DARK_THEME"):
-        return THEME_MAP["oled_midnight"]
     return THEME_MAP["cyber_green"]
 
 
@@ -307,14 +302,6 @@ def set_current_theme(theme_id: str) -> bool:
     theme = THEME_MAP[theme_id]
     config.set("THEME_ID", theme.id)
     config.set("THEME", theme.name)
-
-    # Maintain legacy toggles
-    if theme.id == "cyber_green":
-        config.set("GREEN_THEME", "on")
-        config.set("DARK_THEME", "off")
-    else:
-        config.set("GREEN_THEME", "off")
-        config.set("DARK_THEME", "on")
 
     return True
 

@@ -11,12 +11,13 @@ import struct
 import subprocess
 import tempfile
 import time
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from src import reseam
-from src.assets import assets_mgr
+from src.assets import MORPHE_CLI_REPO, assets_mgr
 from src.config import config
 from src.environment import env
 from src.features import ActiveKeystore, KeystoreManager
@@ -158,6 +159,64 @@ CLI_MIN_JAVA_VERSION: Dict[str, int] = {
 }
 
 
+def native_libs_line(apk: Path) -> str:
+    """Log text: the native-lib ABIs inside the APK about to be patched, plus the Optimize Libs setting.
+
+    The CLI's own "Stripping libs" lines list its default ABIs, so they say nothing
+    about whether Optimize Libs or the bundle merge already trimmed the input.
+    """
+    setting = "on" if config.is_on("OPTIMIZE_LIBS") else "off"
+    try:
+        with zipfile.ZipFile(apk) as z:
+            counts: Dict[str, int] = {}
+            for name in z.namelist():
+                parts = name.split("/")
+                if len(parts) >= 3 and parts[0] == "lib":
+                    counts[parts[1]] = counts.get(parts[1], 0) + 1
+    except (OSError, zipfile.BadZipFile):
+        return f"input APK unreadable; Optimize Libs: {setting}"
+    abis = ", ".join(f"{abi} ({n} files)" for abi, n in sorted(counts.items())) or "none"
+    return f"{abis} in input APK; Optimize Libs: {setting}"
+
+
+_BOX_WIDTH = 63
+_BOX_RULE = "╠" + "═" * _BOX_WIDTH + "╣"
+
+
+def _boxed_header(sections: List[Tuple[str, List[str]]]) -> str:
+    """The patch_log.txt header: a title bar, titled sections of rows, then the PATCHING LOGS banner."""
+    lines = ["╔" + "═" * _BOX_WIDTH + "╗", "║" + "ENHANCIPY PATCHING LOGS".center(_BOX_WIDTH) + "║"]
+    for title, rows in sections:
+        lines += [_BOX_RULE, f"║ {title}", _BOX_RULE]
+        lines += [f"║ {row}" for row in rows]
+    lines += ["╚" + "═" * _BOX_WIDTH + "╝", "", "========================= PATCHING LOGS =========================", ""]
+    return "\n".join(lines) + "\n"
+
+
+def _device_rows(heap_mb: int, gc_mode: str) -> List[str]:
+    specs = env.get_device_specs()
+    java_ver, _ = env.detect_java_version()
+    return [
+        f"Device Model      : {specs.device_brand} {specs.device_name}",
+        f"Architecture      : {specs.arch}",
+        f"Total RAM         : {specs.total_ram}",
+        f"Available RAM     : {specs.available_ram_mb} MB",
+        f"Heap Allocated    : {heap_mb} MB",
+        f"Android Version   : {specs.android_version} (SDK {specs.sdk_version})",
+        f"Java Version      : OpenJDK {java_ver}",
+        f"GC Mode           : {gc_mode}",
+    ]
+
+
+def _bundle_label(bundle: Path) -> str:
+    """File name plus the version and engine the bundle's manifest declares."""
+    try:
+        manifest = reseam.read_manifest(bundle)
+    except ValueError:
+        return f"{bundle.name} (manifest unreadable)"
+    return f"{bundle.name} (v{manifest.version}, built for engine {manifest.engine})"
+
+
 def input_apk_for(app_info: Dict[str, Any], workspace_dir: Path) -> Path:
     """The APK that gets patched: the one the app flow produced, else the workspace copy of this version."""
     chosen = app_info.get("apk_path") or app_info.get("imported_file")
@@ -184,7 +243,7 @@ class PatchExecutionConfig:
 
 
 class PatcherEngine:
-    """Executes the ReVanced / Morphe / Inotia CLI patcher with JVM tuning."""
+    """Executes the Morphe CLI patcher with JVM tuning."""
 
     def __init__(self, workspace_dir: Optional[Path] = None):
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
@@ -269,69 +328,27 @@ class PatcherEngine:
         heap_mb: int,
         gc_mode: str,
         jvm_args: List[str],
-        lib_args: List[str],
         bytecode_args: List[str],
         signing_args: List[str],
         patch_args: List[str],
     ) -> None:
         """Write formatted header to patch_log.txt."""
-        specs = env.get_device_specs()
-        java_ver, _ = env.detect_java_version()
-
-        header = [
-            "╔═══════════════════════════════════════════════════════════════╗",
-            "║                  ENHANCIFY PATCHING LOGS                      ║",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ DEVICE INFO",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ Device Model      : {specs.device_brand} {specs.device_name}",
-            f"║ Architecture      : {specs.arch}",
-            f"║ Total RAM         : {specs.total_ram}",
-            f"║ Available RAM     : {specs.available_ram_mb} MB",
-            f"║ Heap Allocated    : {heap_mb} MB",
-            f"║ Android Version   : {specs.android_version} (SDK {specs.sdk_version})",
-            f"║ Java Version      : OpenJDK {java_ver}",
-            f"║ GC Mode           : {gc_mode}",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ APP INFO",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ App Name          : {cfg.app_name}",
-            f"║ App Version       : {cfg.app_version}",
-            f"║ Package           : {cfg.pkg_name}",
-            f"║ CLI               : {cfg.cli_jar.name}",
-            f"║ Patches           : {cfg.patches_file.name}",
-            f"║ Source            : {cfg.source_name}",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ JVM ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-        ]
-        for arg in jvm_args:
-            header.append(f"║ {arg}")
-
-        header.extend([
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ LIB OPTIMIZATION ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ {' '.join(lib_args) if lib_args else 'None'}",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ BYTECODE MODE ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ {' '.join(bytecode_args) if bytecode_args else 'None'}",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ SIGNING ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ {' '.join(signing_args) if signing_args else 'None'}",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            "║ PATCH ARGUMENTS",
-            "╠═══════════════════════════════════════════════════════════════╣",
-            f"║ Total Patches Enabled: {len(cfg.enabled_patches)}",
-            "╚═══════════════════════════════════════════════════════════════╝",
-            "",
-            "========================= PATCHING LOGS =========================",
-            "",
-        ])
-
-        self._begin_log("\n".join(header) + "\n")
+        self._begin_log(_boxed_header([
+            ("DEVICE INFO", _device_rows(heap_mb, gc_mode)),
+            ("APP INFO", [
+                f"App Name          : {cfg.app_name}",
+                f"App Version       : {cfg.app_version}",
+                f"Package           : {cfg.pkg_name}",
+                f"CLI               : {cfg.cli_jar.name}",
+                f"Patches           : {cfg.patches_file.name}",
+                f"Source            : {cfg.source_name}",
+                f"Native libs       : {native_libs_line(cfg.input_apk_path)}",
+            ]),
+            ("JVM ARGUMENTS", list(jvm_args)),
+            ("BYTECODE MODE ARGUMENTS", [" ".join(bytecode_args) if bytecode_args else "None"]),
+            ("SIGNING ARGUMENTS", [" ".join(signing_args) if signing_args else "None"]),
+            ("PATCH ARGUMENTS", [f"Total Patches Enabled: {len(cfg.enabled_patches)}"]),
+        ]))
 
     def _run_reseam(
         self,
@@ -365,19 +382,40 @@ class PatcherEngine:
         enabled_ids = sorted(cfg.enabled_patches)  # the ids chosen on the patch screen
         heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()
 
-        specs = env.get_device_specs()
-        self._begin_log(
-            "\n".join([
-                "ENHANCIPY PATCHING LOGS (Reseam bundle)",
-                f"Device        : {specs.device_brand} {specs.device_name} ({specs.arch})",
-                f"Available RAM : {specs.available_ram_mb} MB, heap {heap_mb} MB, {gc_mode}",
-                f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
-                f"Source        : {cfg.source_name}",
-                f"Bundle        : {cfg.patches_file.name}",
-                f"Patches       : {len(enabled_ids)} selected",
-                "",
-            ]) + "\n"
-        )
+        pin = reseam.load_pin()
+        older = reseam.previous_pin(pin) if cfg.use_previous_engine else None
+        if cfg.use_previous_engine:
+            engine_label = f"{older['engine'] if older else 'none available'} (previous engine, retry)"
+        else:
+            engine_label = f"{pin['engine']} (newest)"
+        if direct is not None:
+            signing_label = f"Your custom keystore ({direct.path.name}), used by the engine"
+        elif config.is_on("Use_CUSTOM_KEYSTORE"):
+            signing_label = "Engine key, then re-signed with your custom keystore at install"
+        else:
+            signing_label = "Engine key (persistent)"
+        self._begin_log(_boxed_header([
+            ("DEVICE INFO", _device_rows(heap_mb, gc_mode)),
+            ("APP INFO", [
+                f"App Name          : {cfg.app_name}",
+                f"App Version       : {cfg.app_version}",
+                f"Package           : {cfg.pkg_name}",
+                f"Source            : {cfg.source_name}",
+                f"Bundle            : {_bundle_label(cfg.patches_file)}",
+                f"Native libs       : {native_libs_line(cfg.input_apk_path)}",
+            ]),
+            ("RESEAM ENGINE", [
+                f"Engine            : {engine_label}",
+                f"Target ABI        : {env.get_arch()}",
+                f"Signing           : {signing_label}",
+            ]),
+            ("JVM ARGUMENTS", list(jvm_args)),
+            ("PATCH ARGUMENTS", [
+                f"Total Patches Enabled   : {len(enabled_ids)}",
+                f"Ignore App Versions     : {'on' if config.is_on('IGNORE_APP_VERSIONS') else 'off'}",
+                f"Leave Out Failed Patches: {'on' if config.is_on('LEAVE_OUT_FAILED_PATCHES') else 'off'}",
+            ]),
+        ]))
         job = PatchJob(
             apk=cfg.input_apk_path,
             bundle=cfg.patches_file,
@@ -392,15 +430,12 @@ class PatcherEngine:
             leave_out_failed=config.is_on("LEAVE_OUT_FAILED_PATCHES"),
         )
         if cfg.use_previous_engine:
-            older = reseam.previous_pin(reseam.load_pin())
             if older is None:
                 return False, "This EnhanciPy has no previous Reseam engine."
             reseam.check_previous_engine(
                 reseam.read_manifest(cfg.patches_file).engine, older["engine"],
                 what=f"The '{cfg.source_name}' patch bundle",
             )
-            with open(self.log_file, "a", encoding="utf-8") as log:
-                log.write(f"Engine        : previous ({older['engine']})\n")
         runtime = get_runtime(previous=cfg.use_previous_engine)
         outcome = run_reseam_patch_ex(runtime, job, jvm_args, self.log_file, log_callback, progress_callback)
         self.last_engine_failed = outcome.engine_failed
@@ -434,8 +469,7 @@ class PatcherEngine:
             return False, "Java runtime (OpenJDK 17/21/25) not found in PATH!"
         java_ver_str, _ = env.detect_java_version(refresh=True)
 
-        patches_ext = assets_mgr.get_patches_extension(cfg.source_name)
-        cli_repo = assets_mgr.resolve_cli_repo(patches_ext, cfg.source_name)
+        cli_repo = MORPHE_CLI_REPO
         min_java = CLI_MIN_JAVA_VERSION.get(cli_repo)
         if min_java is not None:
             if java_ver_str.isdigit() and int(java_ver_str) < min_java:
@@ -471,22 +505,6 @@ class PatcherEngine:
             return False, str(e)
         cmd.extend(signing_args)
 
-        # Verification args
-        verification_args = []
-        if cfg.source_name == "ReVanced":
-            verification_args = ["--bypass-verification"]
-            cmd.extend(verification_args)
-
-        # Lib optimization args
-        lib_args = []
-        arch = env.get_arch()
-        if config.is_on("CLI_RIPLIB_ANTISPLIT"):
-            if caps.get("striplibs"):
-                lib_args = [f"--striplibs={arch}"]
-            elif caps.get("riplib"):
-                lib_args = [f"--rip-lib={arch}"]
-        cmd.extend(lib_args)
-
         # Bytecode mode args (Morphe CLI before 2.5.0-dev.2 only; later CLIs
         # reject the option as unknown)
         bytecode_args = []
@@ -520,7 +538,7 @@ class PatcherEngine:
 
         # Write log header
         self.write_log_header(
-            cfg, heap_mb, gc_mode, jvm_args, lib_args, bytecode_args, signing_args, patch_args
+            cfg, heap_mb, gc_mode, jvm_args, bytecode_args, signing_args, patch_args
         )
 
         # Execute process and stream logs

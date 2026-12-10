@@ -119,6 +119,10 @@ class TestSelectGithubRelease(unittest.TestCase):
         r = rel("v1", ["x-sources.jar", "p.mpp.asc", "notes.txt"])
         self.assertIsNone(AssetsManager._select_github_release(r, False, require_bundle=True))
 
+    def test_rvp_and_jar_patch_files_are_not_bundles(self):
+        r = rel("v1", ["patches.rvp", "patches.jar"])
+        self.assertIsNone(AssetsManager._select_github_release(r, False, require_bundle=True))
+
     def test_cli_release_without_a_jar_is_still_selectable(self):
         r = rel("v1", ["notes.txt"])
         self.assertIs(AssetsManager._select_github_release(r, False), r)

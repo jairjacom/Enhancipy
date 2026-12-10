@@ -357,7 +357,6 @@ class APKMirrorScraper:
                     if dl_btn:
                         target_variant_url = urllib.parse.urljoin(APKMIRROR_BASE, dl_btn.get("href"))
                 else:
-                    prefer_split = config.is_on("PREFER_SPLIT_APK")
                     rows = table.select("div.table-row")
                     chosen_row = None
 
@@ -365,8 +364,6 @@ class APKMirrorScraper:
                     for row in rows:
                         row_text = row.get_text().lower()
                         is_bundle = "bundle" in row_text or "apkm" in row_text or "split" in row_text
-                        if prefer_split and not is_bundle:
-                            continue
 
                         # Check architecture match
                         if arch in row_text or "universal" in row_text or "noarch" in row_text:

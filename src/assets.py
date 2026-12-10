@@ -43,6 +43,8 @@ import threading
 USER_AGENT = "APKUpdater-3.0.3"
 USER_AGENT_GITHUB = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/142.0.0.0"
 
+MORPHE_CLI_REPO = "MorpheApp/morphe-cli"
+
 
 @dataclass
 class AssetReleaseInfo:
@@ -309,22 +311,6 @@ class AssetsManager:
             headers["Authorization"] = f"Bearer {tok}"
         return headers
 
-    def get_patches_extension(self, source_name: str) -> str:
-        """Determine file extension (.jar, .rvp, or .mpp)."""
-        if source_name == "ReVanced":
-            return "rvp"
-        if source_name in ("hoo-dles", "MorpheApp", "brossh", "Doom-Patches"):
-            return "mpp"
-        return "jar"
-
-    def resolve_cli_repo(self, patches_ext: str, source_name: str) -> str:
-        """Determine which CLI repo to use based on patch extension and source."""
-        if source_name == "ReVanced":
-            return "ReVanced/revanced-cli"
-        if patches_ext == "rvp":
-            return "inotia00/revanced-cli"
-        return "MorpheApp/morphe-cli"
-
     # --- CLI Caching ---
 
     def get_cached_cli(self, source_name: str, expected_version: str, target_file: Path) -> bool:
@@ -412,43 +398,6 @@ class AssetsManager:
             if isinstance(rel, dict) and not is_prerelease(rel) and rel.get("draft") is not True:
                 return rel
         return data[0] if isinstance(data[0], dict) else None
-
-    def fetch_revanced_custom_api_release(
-        self, use_prerelease: bool
-    ) -> Optional[Dict[str, Any]]:
-        """Fetch ReVanced patches metadata from the official custom API.
-
-        Bash parity with fetch_revanced_custom_api(): returns dict with
-        version/download_url/description, or None on failure.
-        """
-        url = (
-            "https://api.revanced.app/v5/patches/prerelease"
-            if use_prerelease
-            else "https://api.revanced.app/v5/patches"
-        )
-        try:
-            headers: Dict[str, str] = {
-                "Accept": "application/json",
-                "User-Agent": USER_AGENT_GITHUB,
-            }
-            tok = config.get_github_token()
-            if tok:
-                headers["Authorization"] = f"Bearer {tok}"
-            r = requests.get(url, headers=headers, timeout=8)
-            if r.status_code == 200:
-                data = r.json()
-                version = (data.get("version") or "").strip()
-                download_url = (data.get("download_url") or "").strip()
-                if version and download_url:
-                    version = version[1:] if version.startswith("v") else version
-                    return {
-                        "version": version,
-                        "download_url": download_url,
-                        "description": data.get("description", "") or "",
-                    }
-        except Exception:
-            pass
-        return None
 
     def fetch_latest_cli_release(
         self, cli_repo: str, use_prerelease: bool
@@ -749,132 +698,103 @@ class AssetsManager:
         patches_ver = ""
         patches_url = ""
         patches_size = 0
-        patches_ext = self.get_patches_extension(source_name)
+        patches_ext = "mpp"
         extra_assets = {}
         engine = ""
         index_urls: List[str] = []
 
-        patches_resolved_via_custom_api = False
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB} if src_info.host else headers
+        if src_info.host:
+            patches_api_url = f"{src_info.host}/api/v1/repos/{repo}/releases?limit=30"
+        elif use_prerelease:
+            patches_api_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+        else:
+            patches_api_url = f"https://api.github.com/repos/{repo}/releases/latest"
 
-        # ReVanced: prefer the official custom API (GitHub repo may 404 and
-        # the custom API is the source of truth for stable/prerelease).
-        if source_name == "ReVanced":
-            custom = self.fetch_revanced_custom_api_release(use_prerelease)
-            if custom:
-                patches_ver = custom["version"]
-                patches_url = custom["download_url"]
-                changelog = custom["description"]
-                patches_size = 0  # custom API gives no size; verified post-download
-                patches_ext = "mpp" if patches_url.endswith(".mpp") else "rvp"
-                patches_resolved_via_custom_api = True
-
-        if not patches_resolved_via_custom_api:
-            headers = {"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB} if src_info.host else headers
-            if src_info.host:
-                patches_api_url = f"{src_info.host}/api/v1/repos/{repo}/releases?limit=30"
-            elif use_prerelease:
-                patches_api_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
-            else:
-                patches_api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-
-            try:
-                r = requests.get(patches_api_url, headers=headers, timeout=8)
-                if r.status_code == 200:
-                    data = r.json()
-                    if src_info.host:
-                        # Forgejo flags dev builds by tag only: pick like the tag list does.
-                        release_obj = (
-                            pick_newest_release(data, require_bundle=True, engine=src_info.engine)
-                            if use_prerelease
-                            else pick_stable_release(data, src_info.engine)
-                        )
-                    else:
+        try:
+            r = requests.get(patches_api_url, headers=headers, timeout=8)
+            if r.status_code == 200:
+                data = r.json()
+                if src_info.host:
+                    # Forgejo flags dev builds by tag only: pick like the tag list does.
+                    release_obj = (
+                        pick_newest_release(data, require_bundle=True, engine=src_info.engine)
+                        if use_prerelease
+                        else pick_stable_release(data, src_info.engine)
+                    )
+                else:
+                    release_obj = self._select_github_release(
+                        data, use_prerelease, require_bundle=True, engine=src_info.engine
+                    )
+                if release_obj is None and not use_prerelease and not src_info.host:
+                    # /releases/latest has no bundle we can run (e.g. a source
+                    # that moved to a newer format): walk the release list.
+                    r_list = requests.get(
+                        f"https://api.github.com/repos/{repo}/releases?per_page=30",
+                        headers=headers,
+                        timeout=8,
+                    )
+                    if r_list.status_code == 200:
                         release_obj = self._select_github_release(
-                            data, use_prerelease, require_bundle=True, engine=src_info.engine
+                            r_list.json(), False, require_bundle=True, engine=src_info.engine
                         )
-                    if release_obj is None and not use_prerelease and not src_info.host:
-                        # /releases/latest has no bundle we can run (e.g. a source
-                        # that moved to a newer format): walk the release list.
-                        r_list = requests.get(
-                            f"https://api.github.com/repos/{repo}/releases?per_page=30",
-                            headers=headers,
-                            timeout=8,
-                        )
-                        if r_list.status_code == 200:
-                            release_obj = self._select_github_release(
-                                r_list.json(), False, require_bundle=True, engine=src_info.engine
-                            )
-                    if release_obj:
-                        chosen_prerelease = is_prerelease(release_obj)
-                        patches_ver = release_obj.get("tag_name", "") or ""
-                        changelog = release_obj.get("body", "") or ""
-                        engine = reseam.detect_engine(src_info.engine, release_obj)
+                if release_obj:
+                    chosen_prerelease = is_prerelease(release_obj)
+                    patches_ver = release_obj.get("tag_name", "") or ""
+                    changelog = release_obj.get("body", "") or ""
+                    engine = reseam.detect_engine(src_info.engine, release_obj)
 
-                        if engine == reseam.ENGINE_RESEAM:
-                            bundle = reseam.bundle_asset(release_obj)
-                            if bundle and (
-                                not src_info.host
-                                or url_on_host(bundle.get("browser_download_url", ""), src_info.host)
-                            ):
-                                patches_ext = "reseam"
-                                patches_url = bundle.get("browser_download_url", "") or ""
-                                patches_size = int(bundle.get("size", 0))
-                                idx_asset = reseam.index_asset(release_obj) or {}
-                                idx_url = idx_asset.get("browser_download_url") or ""
-                                if src_info.host and not url_on_host(idx_url, src_info.host):
-                                    idx_url = ""
-                                index_urls = [idx_url or src_info.json_url]
-                        else:
-                            for asset in release_obj.get("assets", []):
-                                name = asset.get("name", "")
-                                dl_url = asset.get("browser_download_url", "")
-                                sz = int(asset.get("size", 0))
+                    if engine == reseam.ENGINE_RESEAM:
+                        bundle = reseam.bundle_asset(release_obj)
+                        if bundle and (
+                            not src_info.host
+                            or url_on_host(bundle.get("browser_download_url", ""), src_info.host)
+                        ):
+                            patches_ext = "reseam"
+                            patches_url = bundle.get("browser_download_url", "") or ""
+                            patches_size = int(bundle.get("size", 0))
+                            idx_asset = reseam.index_asset(release_obj) or {}
+                            idx_url = idx_asset.get("browser_download_url") or ""
+                            if src_info.host and not url_on_host(idx_url, src_info.host):
+                                idx_url = ""
+                            index_urls = [idx_url or src_info.json_url]
+                    else:
+                        for asset in release_obj.get("assets", []):
+                            name = asset.get("name", "")
+                            dl_url = asset.get("browser_download_url", "")
+                            sz = int(asset.get("size", 0))
 
-                                if name.endswith(".asc") or name.endswith(".json") or any(x in name.lower() for x in ["sha256", "sha1", "md5", "checksum"]):
-                                    continue
+                            if name.endswith(".asc") or name.endswith(".json") or any(x in name.lower() for x in ["sha256", "sha1", "md5", "checksum"]):
+                                continue
 
-                                # Detect actual extension if different
-                                for ext_candidate in ["mpp", "rvp", "jar"]:
-                                    if name.endswith(f".{ext_candidate}"):
-                                        if src_info.host and not url_on_host(dl_url, src_info.host):
-                                            break
-                                        patches_ext = ext_candidate
-                                        patches_url = dl_url
-                                        patches_size = sz
-                                        break
-                                else:
-                                    extra_assets[name] = (dl_url, sz)
+                            if name.endswith(".mpp"):
+                                if not src_info.host or url_on_host(dl_url, src_info.host):
+                                    patches_url = dl_url
+                                    patches_size = sz
+                            else:
+                                extra_assets[name] = (dl_url, sz)
 
-                        if not patches_url:
-                            # The release has no file for the engine this source uses
-                            # (e.g. an explicit engine override): it is not usable.
-                            patches_ver = ""
-                            changelog = ""
-                elif r.status_code == 404 and not src_info.host:
-                    # GitLab fallback (explicit id or repo path as project id)
-                    gl_id = src_info.gitlab_id or repo.replace("/", "%2F")
-                    gl_url = f"https://gitlab.com/api/v4/projects/{gl_id}/releases"
-                    try:
-                        gl_r = requests.get(gl_url, headers={"Accept": "application/json"}, timeout=8)
-                        if gl_r.status_code == 200:
-                            gl_data = gl_r.json()
-                            if gl_data and isinstance(gl_data, list):
-                                patches_ver = gl_data[0].get("tag_name", "") or ""
-                                changelog = gl_data[0].get("description", "") or ""
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+                    if not patches_url:
+                        # The release has no file for the engine this source uses
+                        # (e.g. an explicit engine override): it is not usable.
+                        patches_ver = ""
+                        changelog = ""
+            elif r.status_code == 404 and not src_info.host:
+                # GitLab fallback (explicit id or repo path as project id)
+                gl_id = src_info.gitlab_id or repo.replace("/", "%2F")
+                gl_url = f"https://gitlab.com/api/v4/projects/{gl_id}/releases"
+                try:
+                    gl_r = requests.get(gl_url, headers={"Accept": "application/json"}, timeout=8)
+                    if gl_r.status_code == 200:
+                        gl_data = gl_r.json()
+                        if gl_data and isinstance(gl_data, list):
+                            patches_ver = gl_data[0].get("tag_name", "") or ""
+                            changelog = gl_data[0].get("description", "") or ""
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
-            # Last resort for ReVanced: custom API fallback (bash parity).
-            if not patches_ver and source_name == "ReVanced":
-                custom = self.fetch_revanced_custom_api_release(use_prerelease)
-                if custom:
-                    patches_ver = custom["version"]
-                    patches_url = custom["download_url"]
-                    changelog = custom["description"]
-                    patches_size = 0
-                    patches_ext = "mpp" if patches_url.endswith(".mpp") else "rvp"
         index = None
         if not patches_ver and src_info.engine in ("", reseam.ENGINE_RESEAM) and src_info.json_url:
             # No GitHub release: the source's index link may itself be a Reseam index.
@@ -903,7 +823,7 @@ class AssetsManager:
             return None
 
         # 2. Fetch CLI info (channel-aware: filter prereleases when enabled)
-        cli_repo = self.resolve_cli_repo(patches_ext, source_name)
+        cli_repo = MORPHE_CLI_REPO
         cli_ver = ""
         cli_url = ""
         cli_size = 0
@@ -1202,8 +1122,6 @@ class AssetsManager:
     def detect_cli_capabilities(self, cli_jar: Path) -> Dict[str, Any]:
         """Detect supported arguments by invoking `java -jar <cli> patch --help`."""
         unsigned = False
-        riplib = False
-        striplibs = False
         bytecode_mode = False
 
         if cli_jar.exists() and shutil.which("java"):
@@ -1211,19 +1129,13 @@ class AssetsManager:
             full_out = (out + "\n" + err).lower()
             if "--unsigned" in full_out:
                 unsigned = True
-            if "--rip-lib" in full_out:
-                riplib = True
-            if "--striplibs" in full_out:
-                striplibs = True
             if "--bytecode-mode" in full_out:
                 bytecode_mode = True
 
-        config.save_cli_capabilities(cli_jar.name, unsigned, riplib, striplibs, bytecode_mode)
+        config.save_cli_capabilities(cli_jar.name, unsigned, bytecode_mode)
         return {
             "cli_jar": cli_jar.name,
             "unsigned": unsigned,
-            "riplib": riplib,
-            "striplibs": striplibs,
             "bytecode_mode": bytecode_mode,
         }
 
@@ -1349,8 +1261,6 @@ class AssetsManager:
 
         # Build list-versions command
         ver_cmd = ["java", "-jar", str(cli_jar), "list-versions", f"--patches={patches_file}", "-u"]
-        if source_name == "ReVanced":
-            ver_cmd.append("--bypass-verification")
 
         patch_cmd = [
             "java",
@@ -1364,20 +1274,6 @@ class AssetsManager:
             "--with-versions",
             "--with-universal-patches",
         ]
-        if source_name == "ReVanced":
-            patch_cmd = [
-                "java",
-                "-jar",
-                str(cli_jar),
-                "list-patches",
-                f"--patches={patches_file}",
-                "--descriptions",
-                "--options",
-                "--packages",
-                "--versions",
-                "--universal-patches",
-                "--bypass-verification",
-            ]
 
         # Longer timeout — list-patches can be slow on large bundles
         code_v, out_v, _ = run_command(ver_cmd, timeout=120)
@@ -1494,7 +1390,7 @@ class AssetsManager:
         """Version of the newest downloaded bundle of a source ("" when it has none)."""
         bundles = [
             p for p in (self.assets_dir / source_name).glob("Patches-*.*")
-            if p.suffix.lower() in (".jar", ".rvp", ".mpp")
+            if p.suffix.lower() == ".mpp"
         ]
         if not bundles:
             return ""
@@ -1553,13 +1449,11 @@ class AssetsManager:
         else:
             cli_jar = self.cli_for_source(source_name)
         src_dir = self.assets_dir / source_name
-        bundles = [p for p in src_dir.glob("Patches-*.*") if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
+        bundles = [p for p in src_dir.glob("Patches-*.*") if p.suffix.lower() == ".mpp"]
         if not cli_jar or not bundles or not shutil.which("java"):
             return {}
         bundle = max(bundles, key=lambda p: p.stat().st_mtime)
         cmd = ["java", "-jar", str(cli_jar), "list-versions", f"--patches={bundle}", "-u"]
-        if source_name == "ReVanced":
-            cmd.append("--bypass-verification")
         code, out, _ = run_command(cmd, timeout=120)
         if code != 0:
             return {}
