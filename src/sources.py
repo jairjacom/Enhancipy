@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 import requests
 
@@ -96,6 +97,44 @@ def pick_stable_release(data: Any, engine: str = "") -> Optional[Dict[str, Any]]
     return None
 
 
+_REPO_PATH_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def parse_repo_input(raw: str) -> Tuple[str, str, str]:
+    """Split what the user typed into ``(owner/repo, forgejo host, error)``.
+
+    Accepts ``owner/repo`` or a pasted repo URL. A github.com URL becomes a plain GitHub
+    source (host ""); any other https host is taken as a Forgejo instance.
+    """
+    text = (raw or "").strip()
+    bad = "Invalid repository format! Must be: username/repo or a repository URL"
+    if "://" not in text:
+        return (text, "", "") if _REPO_PATH_RE.match(text) else ("", "", bad)
+    parsed = urlsplit(text)
+    if parsed.scheme != "https":
+        return "", "", "Repository URLs must use https."
+    parts = [p for p in parsed.path.split("/") if p]
+    if not parsed.netloc or len(parts) < 2:
+        return "", "", bad
+    repo = f"{parts[0]}/{parts[1]}"
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    if not _REPO_PATH_RE.match(repo):
+        return "", "", bad
+    if parsed.netloc.lower() in ("github.com", "www.github.com"):
+        return repo, "", ""
+    return repo, f"https://{parsed.netloc}", ""
+
+
+def url_on_host(url: str, host: str) -> bool:
+    """True when ``url`` is https and served by exactly the Forgejo ``host`` (no look-alike suffixes)."""
+    try:
+        u, h = urlsplit(url or ""), urlsplit(host or "")
+    except ValueError:
+        return False
+    return u.scheme == "https" and bool(h.netloc) and u.netloc.lower() == h.netloc.lower()
+
+
 RESERVED_SOURCE_NAMES = {"morphe-data"}  # the Morphe CLI creates assets/morphe-data
 
 
@@ -119,6 +158,7 @@ class SourceInfo:
     prerelease_tag: str = ""
     engine: str = ""  # explicit engine override ("reseam", ...); "" = auto-detect
     public_key: str = ""  # shipped signer key (64 hex) for Reseam sources
+    host: str = ""  # Forgejo base URL (https://git.example.org); "" = GitHub
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -135,6 +175,8 @@ class SourceInfo:
             d["engine"] = self.engine
         if self.public_key:
             d["public_key"] = self.public_key
+        if self.host:
+            d["host"] = self.host
         return d
 
 
@@ -189,6 +231,7 @@ class SourcesManager:
                             gitlab_id=item.get("gitlab"),
                             engine=str(item.get("engine") or "").strip().lower(),
                             public_key=str(item.get("public_key") or "").strip().lower(),
+                            host=str(item.get("host") or "").strip().rstrip("/"),
                         )
                     )
             except Exception:
@@ -224,11 +267,11 @@ class SourcesManager:
     def add_custom_source(self, name: str, repo: str, json_url: str = "", version: Optional[str] = None) -> Tuple[bool, str]:
         """Add a new custom source."""
         name = name.strip()
-        repo = repo.strip()
         if not name:
             return False, "Source name cannot be empty."
-        if not repo or "/" not in repo:
-            return False, "Invalid repository format! Must be: username/repo"
+        repo, host, err = parse_repo_input(repo)
+        if err:
+            return False, err
 
         # Check existing
         for s in self.get_all_sources():
@@ -247,6 +290,8 @@ class SourcesManager:
                     "version": version.strip() if version else None,
                 },
             }
+            if host:
+                new_entry["host"] = host
             custom_sources.append(new_entry)
             self.user_sources_file.write_text(json.dumps(custom_sources, indent=2), encoding="utf-8")
             return True, f"Custom source '{name}' added successfully!"
@@ -256,11 +301,11 @@ class SourcesManager:
     def update_custom_source(self, old_name: str, new_name: str, new_repo: str, new_json: str = "", new_version: Optional[str] = None) -> Tuple[bool, str]:
         """Update an existing custom source."""
         new_name = new_name.strip()
-        new_repo = new_repo.strip()
         if not new_name:
             return False, "Source name cannot be empty."
-        if not new_repo or "/" not in new_repo:
-            return False, "Invalid repository format! Must be: username/repo"
+        new_repo, new_host, err = parse_repo_input(new_repo)
+        if err:
+            return False, err
 
         try:
             custom_sources = []
@@ -272,6 +317,10 @@ class SourcesManager:
                 if entry.get("source") == old_name:
                     entry["source"] = new_name
                     entry["repository"] = new_repo
+                    if new_host:
+                        entry["host"] = new_host
+                    else:
+                        entry.pop("host", None)
                     entry["api"] = {
                         "json": new_json.strip() if new_json else "",
                         "version": new_version.strip() if new_version else None,
@@ -390,7 +439,11 @@ class SourcesManager:
                 # Already seeded before the starter gained an engine/key: fill the
                 # gap, never overwrite a value the user set.
                 for entry in user:
-                    if isinstance(entry, dict) and entry.get("source") == name:
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("source") == name
+                        and entry.get("repository") == item["repository"]
+                    ):
                         for field_name in ("engine", "public_key"):
                             if item.get(field_name) and not entry.get(field_name):
                                 entry[field_name] = item[field_name]
@@ -418,7 +471,10 @@ class SourcesManager:
 
     # --- Tag Fetching & Caching ---
 
-    def _get_headers(self) -> Dict[str, str]:
+    def _get_headers(self, host: str = "") -> Dict[str, str]:
+        """Request headers for a release API. The GitHub token only ever goes to GitHub."""
+        if host:
+            return {"Accept": "application/json", "User-Agent": USER_AGENT_GITHUB}
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -429,15 +485,41 @@ class SourcesManager:
             headers["Authorization"] = f"Bearer {tok}"
         return headers
 
-    def fetch_latest_github_tag(self, repo: str, engine: str = "") -> Tuple[str, int]:
+    def _fetch_release_list(self, repo: str, host: str = "") -> Tuple[list, int]:
+        """Newest-first release list from GitHub, or from a Forgejo host when ``host`` is set.
+
+        Forgejo answers the same JSON shape (``tag_name``, ``prerelease``, ``assets``) but
+        has no ``x-ratelimit-*`` headers, so it is not logged as a GitHub API call.
+        """
+        if host:
+            url = f"{host}/api/v1/repos/{repo}/releases?limit=30"
+            r = requests.get(url, headers=self._get_headers(host), timeout=8)
+            return (r.json() if r.status_code == 200 else []), r.status_code
+        url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+        r = requests.get(url, headers=self._get_headers(), timeout=8)
+        config.log_github_api_call(
+            url,
+            int(r.headers.get("x-ratelimit-limit", 0)),
+            int(r.headers.get("x-ratelimit-remaining", 0)),
+            int(r.headers.get("x-ratelimit-reset", 0)),
+        )
+        return (r.json() if r.status_code == 200 else []), r.status_code
+
+    def fetch_latest_tag(self, repo: str, engine: str = "", host: str = "") -> Tuple[str, int]:
         """Fetch the stable release tag: the newest non-prerelease with a runnable bundle.
 
-        ``/releases/latest`` is tried first; when that release has no patches file
-        an engine can run (a source that moved to a newer format), the release
-        list is walked instead.
+        ``/releases/latest`` is tried first on GitHub; when that release has no patches file
+        an engine can run (a source that moved to a newer format), the release list is walked
+        instead. A Forgejo ``host`` skips straight to the release list.
         """
-        url = f"https://api.github.com/repos/{repo}/releases/latest"
         try:
+            if host:
+                releases, status = self._fetch_release_list(repo, host)
+                if status != 200:
+                    return "", status
+                rel = pick_stable_release(releases, engine)
+                return ((rel.get("tag_name", "") or "") if rel else ""), status
+            url = f"https://api.github.com/repos/{repo}/releases/latest"
             r = requests.get(url, headers=self._get_headers(), timeout=5)
             # Log ratelimit
             limit = int(r.headers.get("x-ratelimit-limit", 0))
@@ -449,41 +531,28 @@ class SourcesManager:
                 data = r.json()
                 if has_patch_bundle(data, engine) and not is_prerelease(data):
                     return data.get("tag_name", ""), r.status_code
-                list_url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
-                r_list = requests.get(list_url, headers=self._get_headers(), timeout=8)
-                config.log_github_api_call(
-                    list_url,
-                    int(r_list.headers.get("x-ratelimit-limit", 0)),
-                    int(r_list.headers.get("x-ratelimit-remaining", 0)),
-                    int(r_list.headers.get("x-ratelimit-reset", 0)),
-                )
-                if r_list.status_code == 200:
-                    rel = pick_stable_release(r_list.json(), engine)
+                releases, status = self._fetch_release_list(repo)
+                if status == 200:
+                    rel = pick_stable_release(releases, engine)
                     return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
-                return "", r_list.status_code
+                return "", status
             return "", r.status_code
         except Exception:
             return "", 0
 
-    def fetch_prerelease_github_tag(self, repo: str, engine: str = "") -> Tuple[str, int]:
+    def fetch_prerelease_tag(self, repo: str, engine: str = "", host: str = "") -> Tuple[str, int]:
         """Fetch the tag pre-release mode uses: the newest release of any channel.
 
         A stable release published after the last dev build is newer, so it
         wins; see ``pick_newest_release``. Releases without a runnable patches
         file are skipped.
         """
-        url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
         try:
-            r = requests.get(url, headers=self._get_headers(), timeout=8)
-            limit = int(r.headers.get("x-ratelimit-limit", 0))
-            rem = int(r.headers.get("x-ratelimit-remaining", 0))
-            reset = int(r.headers.get("x-ratelimit-reset", 0))
-            config.log_github_api_call(url, limit, rem, reset)
-
-            if r.status_code == 200:
-                rel = pick_newest_release(r.json(), require_bundle=True, engine=engine)
-                return ((rel.get("tag_name", "") or "") if rel else ""), r.status_code
-            return "", r.status_code
+            releases, status = self._fetch_release_list(repo, host)
+            if status != 200:
+                return "", status
+            rel = pick_newest_release(releases, require_bundle=True, engine=engine)
+            return ((rel.get("tag_name", "") or "") if rel else ""), status
         except Exception:
             return "", 0
 
@@ -600,11 +669,11 @@ class SourcesManager:
             latest = self.fetch_revanced_custom_api_version(False)
             prerelease = self.fetch_revanced_custom_api_version(True)
             if not latest and not prerelease:
-                latest, _ = self.fetch_latest_github_tag(source_info.repository, source_info.engine)
-                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository, source_info.engine)
+                latest, _ = self.fetch_latest_tag(source_info.repository, source_info.engine)
+                prerelease, _ = self.fetch_prerelease_tag(source_info.repository, source_info.engine)
         else:
-            tag, status_code = self.fetch_latest_github_tag(source_info.repository, source_info.engine)
-            if status_code == 404:
+            tag, status_code = self.fetch_latest_tag(source_info.repository, source_info.engine, source_info.host)
+            if status_code == 404 and not source_info.host:
                 # Try GitLab
                 gl_id = source_info.gitlab_id or source_info.repository.replace("/", "%2F")
                 tag = self.fetch_gitlab_tag(gl_id)
@@ -612,7 +681,7 @@ class SourcesManager:
                 prerelease = tag
             else:
                 latest = tag
-                prerelease, _ = self.fetch_prerelease_github_tag(source_info.repository, source_info.engine)
+                prerelease, _ = self.fetch_prerelease_tag(source_info.repository, source_info.engine, source_info.host)
 
         return latest, prerelease
 
