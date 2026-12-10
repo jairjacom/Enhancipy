@@ -14,6 +14,7 @@ from textual.screen import Screen
 from src.config import config
 from src.environment import env
 from src.sources import sources_mgr
+from src.hangdump import default_paths, install_state_dump
 from src.theme import THEME_MAP, css_variables, get_current_theme, palette
 from src.tui.scrollbar import LineScrollBarRender
 from src.tui.screens.app_select import AppSelectScreen
@@ -143,6 +144,7 @@ class EnhancifyApp(App):
         cur_theme = get_current_theme()
         self.apply_theme(cur_theme.id)
         self.push_screen("boot_screen")
+        install_state_dump(self, lambda: default_paths(env.storage_dir)[0])
 
     def on_boot_complete(self) -> None:
         """Called by BootScreen when the splash finishes / is skipped."""
@@ -153,6 +155,14 @@ class EnhancifyApp(App):
         except Exception:
             pass
         self.push_screen("main_menu_screen")
+
+    def open_patch_selection(self) -> None:
+        """Next step after the app file is ready: choose patches.
+
+        Reseam apps load their patch list from the launcher after the screen mounts, in a worker;
+        the screen never navigates while mounting (skill enhancipy-tui-screen-flow).
+        """
+        self.push_screen("patch_select_screen")
 
     def action_focus_next_widget(self) -> None:
         """Move focus forward, mirroring Tab. Only fires when the focused

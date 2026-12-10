@@ -14,6 +14,7 @@ from textual.widgets import Button, Label, ListItem, ListView
 
 from src.config import config
 from src.theme import palette
+from src.reseam import ENGINE_RESEAM
 from src.patches import patches_mgr
 from src.tui.screens.base import BaseScreen
 from src.tui.widgets.dialogs import ChecklistDialog, ConfirmDialog, InputDialog, MessageDialog, SelectDialog
@@ -103,7 +104,7 @@ class OptionsEditScreen(BaseScreen):
         filtered = []
         for opt in available_options:
             if opt.get("patchName") in enabled_patches:
-                filtered.append({
+                entry = {
                     "patchName": opt.get("patchName"),
                     "key": opt.get("key"),
                     "title": opt.get("title", opt.get("key")),
@@ -112,10 +113,14 @@ class OptionsEditScreen(BaseScreen):
                     "default": opt.get("default"),
                     "value": opt.get("value", opt.get("default")),
                     "values": opt.get("values") or {},
-                })
+                }
+                entry.update({k: opt[k] for k in ("patchLabel", "choices", "required") if k in opt})  # Reseam extras
+                filtered.append(entry)
 
         self.options_list = filtered
-        reset = patches_mgr.apply_saved_option_values(source_name, pkg_name, self.options_list)
+        reset = patches_mgr.apply_saved_option_values(
+            source_name, pkg_name, self.options_list, by_id=app_info.get("engine") == ENGINE_RESEAM
+        )
         self.populate_options(persist=False)
         if reset:
             # Drop the stale paths from disk too, then tell the user why.
@@ -136,6 +141,7 @@ class OptionsEditScreen(BaseScreen):
             pkg_name,
             app_info.get("enabled_patches", set()),
             self.options_list,
+            by_id=app_info.get("engine") == ENGINE_RESEAM,
         )
 
     def populate_options(self, persist: bool = True) -> None:
@@ -155,7 +161,7 @@ class OptionsEditScreen(BaseScreen):
         pal = palette()
         for idx, opt in enumerate(self.options_list):
             title = opt["title"]
-            pn = opt["patchName"]
+            pn = opt.get("patchLabel", opt["patchName"])
             val = opt["value"]
             opt_type = opt["type"]
 
@@ -206,8 +212,26 @@ class OptionsEditScreen(BaseScreen):
                 ),
                 handle_select,
             )
+        elif opt_type == "List" and opt.get("choices"):
+            cur = opt["value"]
+            selected = [t for t in _tokens(cur) if t] if isinstance(cur, str) else []
+
+            def handle_list(res: Optional[List[str]]) -> None:
+                if res is not None:
+                    self.options_list[idx]["value"] = ", ".join(res)
+                    self.populate_options()
+
+            self.app.push_screen(
+                ChecklistDialog(
+                    title=f"Edit {title}",
+                    prompt=desc,
+                    items=list(opt["choices"]),
+                    selected=selected,
+                ),
+                handle_list,
+            )
         # StringArray options (list default) keep the free-text InputDialog below.
-        elif (items := comma_list_items(opt)):
+        elif "choices" not in opt and (items := comma_list_items(opt)):  # not for Reseam entries: they declare their own types
             cur = opt["value"]
             selected = (
                 [t for t in _tokens(cur) if t]
@@ -232,9 +256,9 @@ class OptionsEditScreen(BaseScreen):
         else:
             def handle_input(res: Optional[str]) -> None:
                 if res is not None:
-                    if opt_type == "Number":
+                    if opt_type in ("Number", "Float"):
                         try:
-                            self.options_list[idx]["value"] = int(res) if res else None
+                            self.options_list[idx]["value"] = (int if opt_type == "Number" else float)(res) if res else None
                         except ValueError:
                             self.app.push_screen(MessageDialog("Invalid Input", "Field must be a valid number!"))
                             return
@@ -269,6 +293,14 @@ class OptionsEditScreen(BaseScreen):
         """Save selections and launch patch progress screen."""
         app_info = getattr(self.app, "selected_app", {})
         self._persist()
+        missing = [
+            f"{o['title']} ({o.get('patchLabel', o['patchName'])})"
+            for o in self.options_list
+            if app_info.get("engine") == ENGINE_RESEAM and o.get("required") and o["value"] in (None, "")
+        ]
+        if missing:
+            self.app.push_screen(MessageDialog("Option needed", "Fill in before patching: " + ", ".join(missing)))
+            return
 
         self.app.selected_app["configured_options"] = self.options_list
         self.app.push_screen("patch_progress_screen")

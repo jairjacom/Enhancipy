@@ -41,10 +41,11 @@ def rel(tag: str, assets: List[str], *, pre: bool = False, draft: bool = False) 
 
 
 RESEAM_ONLY = ["patches.json", "rvx-patches.reseam"]
+NO_BUNDLE = ["patches.json", "notes.txt"]
 
 # Newest first, shaped like anddea/revanced-patches on 2026-12-08.
 ANDDEA = [
-    rel("v5.0.0-dev.2", RESEAM_ONLY),  # GitHub flags these non-prerelease
+    rel("v5.0.0-dev.2", RESEAM_ONLY),  # GitHub flags these non-prerelease; the tag says dev
     rel("v5.0.0-dev.1", RESEAM_ONLY),
     rel("v4.4.0-dev.9", ["patches-4.4.0-dev.9.mpp"], pre=True),
     rel("v4.3.0", ["patches-4.3.0.mpp", "patches-4.3.0.mpp.asc"]),
@@ -87,16 +88,13 @@ class TestAnddeaChannels(unittest.TestCase):
         with mock.patch("src.assets.requests.get", side_effect=fake_get(releases)):
             return self.am.fetch_source_release_info("Anddea")
 
-    def test_stable_skips_reseam_only_releases(self):
+    def test_stable_skips_a_dev_tag_that_github_flags_stable(self):
         info = self._resolve(ANDDEA, prerelease=False)
-        self.assertEqual(info.patches_version, "v4.3.0")
-        self.assertEqual(info.patches_ext, "mpp")
-        self.assertEqual(info.patches_url, "https://x/v4.3.0/patches-4.3.0.mpp")
+        self.assertEqual((info.patches_version, info.patches_ext, info.engine), ("v4.3.0", "mpp", ""))
 
     def test_dev_takes_newest_release_with_a_supported_bundle(self):
         info = self._resolve(ANDDEA, prerelease=True)
-        self.assertEqual(info.patches_version, "v4.4.0-dev.9")
-        self.assertEqual(info.patches_url, "https://x/v4.4.0-dev.9/patches-4.4.0-dev.9.mpp")
+        self.assertEqual(info.patches_version, "v5.0.0-dev.2")
 
     def test_newest_release_with_bundle_still_wins(self):
         releases = [rel("v6.0.0", ["patches-6.0.0.mpp"])] + ANDDEA
@@ -104,14 +102,14 @@ class TestAnddeaChannels(unittest.TestCase):
         self.assertEqual(self._resolve(releases, True).patches_version, "v6.0.0")
 
     def test_no_release_with_a_supported_bundle_is_a_clean_failure(self):
-        only_reseam = [rel("v5.0.0-dev.2", RESEAM_ONLY), rel("v5.0.0-dev.1", RESEAM_ONLY)]
-        self.assertIsNone(self._resolve(only_reseam, prerelease=False))
-        self.assertIsNone(self._resolve(only_reseam, prerelease=True))
+        none = [rel("v5.0.0-dev.2", NO_BUNDLE), rel("v5.0.0-dev.1", NO_BUNDLE)]
+        self.assertIsNone(self._resolve(none, prerelease=False))
+        self.assertIsNone(self._resolve(none, prerelease=True))
 
 
 class TestSelectGithubRelease(unittest.TestCase):
     def test_latest_dict_without_bundle_is_not_selected(self):
-        self.assertIsNone(AssetsManager._select_github_release(rel("v5", RESEAM_ONLY), False, require_bundle=True))
+        self.assertIsNone(AssetsManager._select_github_release(rel("v5", NO_BUNDLE), False, require_bundle=True))
 
     def test_latest_dict_with_bundle_is_selected(self):
         r = rel("v4", ["p.mpp"])
@@ -141,13 +139,13 @@ class TestSourceListTags(unittest.TestCase):
         with mock.patch("src.sources.requests.get", side_effect=fake_get(releases)):
             return self.sm.fetch_source_tags(self.src)
 
-    def test_tags_skip_reseam_only_releases(self):
-        self.assertEqual(self._tags(ANDDEA), ("v4.3.0", "v4.4.0-dev.9"))
+    def test_tags_include_reseam_releases(self):
+        self.assertEqual(self._tags(ANDDEA), ("v4.3.0", "v5.0.0-dev.2"))
 
     def test_tags_follow_newest_release_with_a_bundle(self):
         releases = [rel("v6.0.0", ["patches-6.0.0.mpp"])] + ANDDEA
         self.assertEqual(self._tags(releases), ("v6.0.0", "v6.0.0"))
 
     def test_no_usable_release_shows_no_tag(self):
-        only_reseam = [rel("v5.0.0-dev.2", RESEAM_ONLY)]
-        self.assertEqual(self._tags(only_reseam), ("", ""))
+        no_bundle = [rel("v5.0.0-dev.2", NO_BUNDLE)]
+        self.assertEqual(self._tags(no_bundle), ("", ""))

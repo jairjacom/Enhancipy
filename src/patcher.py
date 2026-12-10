@@ -15,10 +15,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from src import reseam
 from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
-from src.features import KeystoreManager
+from src.features import ActiveKeystore, KeystoreManager
+from src.reseam_patch import PatchJob, ensure_engine_key, job_options
+from src.reseam_patch import run_patch_ex as run_reseam_patch_ex
+from src.reseam_runtime import ReseamRuntimeError, get_runtime
 from src.utils import run_command
 
 REVANCIFY_KEYSTORE = "revancify.keystore"
@@ -123,6 +127,24 @@ def prepare_revancify_keystore(ks: Path, utils_dir: Path) -> SigningCredentials:
     )
 
 
+def engine_can_use(ks: ActiveKeystore) -> bool:
+    """True for a single-entry EC P-256 PKCS#12 whose key password equals its store password.
+
+    The Reseam engine can only sign with such a keystore, so it signs with the
+    user's custom keystore directly and no re-sign is needed.
+    """
+    if ks.keystore_type != "PKCS12" or ks.key_password != ks.keystore_password:
+        return False
+    keytool = shutil.which("keytool")
+    if not keytool:
+        return False
+    code, out, _ = run_command(
+        [keytool, "-list", "-v", "-keystore", str(ks.path), "-storetype", "PKCS12", "-storepass", ks.keystore_password],
+        timeout=60,
+    )
+    return code == 0 and "contains 1 entry" in out and re.search(r"secp256r1|prime256v1", out) is not None
+
+
 
 
 MIN_HEAP_MB = 1024
@@ -136,6 +158,14 @@ CLI_MIN_JAVA_VERSION: Dict[str, int] = {
 }
 
 
+def input_apk_for(app_info: Dict[str, Any], workspace_dir: Path) -> Path:
+    """The APK that gets patched: the one the app flow produced, else the workspace copy of this version."""
+    chosen = app_info.get("apk_path") or app_info.get("imported_file")
+    if chosen and Path(chosen).exists():
+        return Path(chosen)
+    return workspace_dir / "apps" / app_info.get("appName", "") / f"{app_info.get('version', '1.0')}.apk"
+
+
 @dataclass
 class PatchExecutionConfig:
     source_name: str
@@ -144,12 +174,13 @@ class PatchExecutionConfig:
     pkg_name: str
     input_apk_path: Path
     output_apk_path: Path
-    cli_jar: Path
+    cli_jar: Optional[Path]  # None for a Reseam bundle: the launcher is the engine
     patches_file: Path
     enabled_patches: Set[str]
     patch_options: List[Dict[str, Any]]
     multi_sources: Optional[List[str]] = None
     multi_patches_files: Optional[List[Path]] = None
+    use_previous_engine: bool = False  # Reseam only: run with the previous engine (the retry after an engine failure)
 
 
 class PatcherEngine:
@@ -159,6 +190,7 @@ class PatcherEngine:
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
         self.storage_dir = (self.workspace_dir / "storage") if workspace_dir else env.storage_dir
         self.log_file = self.storage_dir / "patch_log.txt"
+        self.last_engine_failed = False  # the last patch failed because the Reseam engine itself failed
 
     def _calculate_heap_and_gc(self) -> Tuple[int, str, List[str]]:
         """Calculate heap size in MB and choose GC engine."""
@@ -219,6 +251,17 @@ class PatcherEngine:
             f"--keystore-entry-alias={creds.alias}",
             f"--keystore-entry-password={creds.entry_password}",
         ], None
+
+    def _begin_log(self, text: str) -> None:
+        """Start a new patch_log.txt; the previous run's log is kept as patch_log.prev.txt.
+
+        A log is the only evidence of a failed or odd run, and the next run
+        (including a retry made while investigating) must not erase it.
+        """
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        if self.log_file.exists():
+            self.log_file.replace(self.log_file.with_name("patch_log.prev.txt"))
+        self.log_file.write_text(text, encoding="utf-8")
 
     def write_log_header(
         self,
@@ -288,8 +331,80 @@ class PatcherEngine:
             "",
         ])
 
-        self.storage_dir.mkdir(parents=True, exist_ok=True)
-        self.log_file.write_text("\n".join(header) + "\n", encoding="utf-8")
+        self._begin_log("\n".join(header) + "\n")
+
+    def _run_reseam(
+        self,
+        cfg: PatchExecutionConfig,
+        log_callback: Optional[Callable[[str], None]],
+        progress_callback: Optional[Callable[[float, str], None]],
+    ) -> Tuple[bool, str]:
+        """Patch with a Reseam bundle through the launcher (see src/reseam_patch.py)."""
+        trusted_key = assets_mgr.trust.pinned(cfg.source_name)
+        if not trusted_key:
+            return False, (
+                f"No trusted signer key is on record for '{cfg.source_name}'.\n\n"
+                "Fetch the source's patches again from Patch App, then retry."
+            )
+        # With "Use Custom Keystore" off the engine always signs with its own persistent key
+        # (like the CLI patchers sign with revancify.keystore). With it on, the installer re-signs
+        # with the user's keystore, unless the engine can use that keystore directly.
+        direct = None
+        if config.is_on("Use_CUSTOM_KEYSTORE"):
+            active, _ = KeystoreManager(self.workspace_dir).resolve_active_keystore()
+            if active is not None and engine_can_use(active):
+                direct = active
+        if direct is not None:
+            key_file, key_password = direct.path, direct.keystore_password
+        else:
+            try:
+                # The workspace is private to Termux; the shared storage folder is readable by other apps.
+                key_file, key_password = ensure_engine_key(self.workspace_dir)
+            except ReseamRuntimeError as e:
+                return False, str(e)
+        enabled_ids = sorted(cfg.enabled_patches)  # the ids chosen on the patch screen
+        heap_mb, gc_mode, jvm_args = self._calculate_heap_and_gc()
+
+        specs = env.get_device_specs()
+        self._begin_log(
+            "\n".join([
+                "ENHANCIPY PATCHING LOGS (Reseam bundle)",
+                f"Device        : {specs.device_brand} {specs.device_name} ({specs.arch})",
+                f"Available RAM : {specs.available_ram_mb} MB, heap {heap_mb} MB, {gc_mode}",
+                f"App           : {cfg.app_name} {cfg.app_version} ({cfg.pkg_name})",
+                f"Source        : {cfg.source_name}",
+                f"Bundle        : {cfg.patches_file.name}",
+                f"Patches       : {len(enabled_ids)} selected",
+                "",
+            ]) + "\n"
+        )
+        job = PatchJob(
+            apk=cfg.input_apk_path,
+            bundle=cfg.patches_file,
+            trusted_key=trusted_key,
+            abi=env.get_arch(),
+            output=cfg.output_apk_path,
+            signing_p12=key_file,
+            signing_password=key_password,
+            enabled_ids=enabled_ids,
+            options=job_options(cfg.patch_options, enabled_ids),
+            ignore_versions=config.is_on("IGNORE_APP_VERSIONS"),
+            leave_out_failed=config.is_on("LEAVE_OUT_FAILED_PATCHES"),
+        )
+        if cfg.use_previous_engine:
+            older = reseam.previous_pin(reseam.load_pin())
+            if older is None:
+                return False, "This EnhanciPy has no previous Reseam engine."
+            reseam.check_previous_engine(
+                reseam.read_manifest(cfg.patches_file).engine, older["engine"],
+                what=f"The '{cfg.source_name}' patch bundle",
+            )
+            with open(self.log_file, "a", encoding="utf-8") as log:
+                log.write(f"Engine        : previous ({older['engine']})\n")
+        runtime = get_runtime(previous=cfg.use_previous_engine)
+        outcome = run_reseam_patch_ex(runtime, job, jvm_args, self.log_file, log_callback, progress_callback)
+        self.last_engine_failed = outcome.engine_failed
+        return outcome.ok, outcome.message
 
     def run_patch(
         self,
@@ -298,6 +413,7 @@ class PatcherEngine:
         progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> Tuple[bool, str]:
         """Execute patching process and stream logs."""
+        self.last_engine_failed = False
         if config.is_on("Use_CUSTOM_KEYSTORE"):
             active, reason = KeystoreManager(self.workspace_dir).resolve_active_keystore()
             if active is None:
@@ -305,6 +421,14 @@ class PatcherEngine:
                     f"Use Custom Keystore is on, but the keystore can't be used:\n{reason}\n\n"
                     "Fix it in Keystore Manager or turn off 'Use Custom Keystore'."
                 )
+
+        if cfg.patches_file.suffix == ".reseam":
+            try:
+                return self._run_reseam(cfg, log_callback, progress_callback)
+            except reseam.ReseamRefusal as e:
+                return False, str(e)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return False, f"Reseam patching failed: {e}"
 
         if not shutil.which("java"):
             return False, "Java runtime (OpenJDK 17/21/25) not found in PATH!"

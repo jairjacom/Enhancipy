@@ -103,6 +103,9 @@ class CustomSourcesScreen(BaseScreen):
                 assets_mgr.remove_local_bundle(source.source)
             else:
                 ok, msg = sources_mgr.delete_custom_source(source.source)
+                if ok:
+                    # A source that really rotated its signer key can only be re-added once its pin is gone.
+                    assets_mgr.trust.forget(source.source)
             if ok:
                 self._forget_source(source.source)
             self.populate_custom_sources()

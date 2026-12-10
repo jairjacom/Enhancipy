@@ -1,0 +1,57 @@
+name: Reseam tracker
+
+# Looks for new upstream Reseam engines once a day. It never merges, never pushes to
+# main, never tags and never publishes a release: it opens a pull request that changes
+# only src/reseam_engine_pin.json (from a chore/reseam-* branch), or an issue.
+#
+# Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write        # push the chore/reseam-* branch only; main is protected
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: reseam-tracker
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: List what is already reported
+        run: |
+          {
+            gh issue list --state open --limit 200 --json title --jq '.[].title'
+            gh pr list --state open --limit 200 --json headRefName --jq '.[].headRefName'
+          } | python -c 'import json,sys; print(json.dumps([l.rstrip("\n") for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/known.json"
+
+      - name: Track the engine
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python tools/reseam_tracker.py --known "$RUNNER_TEMP/known.json" --apply

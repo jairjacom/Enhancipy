@@ -19,7 +19,8 @@ import requests
 
 from src.config import config
 from src.environment import env
-from src.sources import SourceInfo, has_patch_bundle, pick_newest_release, sources_mgr
+from src.sources import SourceInfo, has_patch_bundle, is_prerelease, pick_newest_release, sources_mgr
+from src import reseam
 from src.utils import (
     DownloadResult,
     download_file,
@@ -48,6 +49,7 @@ class AssetReleaseInfo:
     json_url: str = ""
     changelog: str = ""
     extra_assets: Dict[str, Tuple[str, int]] = field(default_factory=dict)
+    engine: str = ""  # "reseam" for a Reseam bundle (no CLI jar); "" for the jar engines
 
 
 @dataclass
@@ -55,6 +57,8 @@ class BundleManifest:
     name: str
     version: str
     patcher_version: str
+    engine: str = ""  # "reseam" for a Reseam bundle
+    signer_key: str = ""
 
 
 @dataclass
@@ -278,6 +282,8 @@ class AssetsManager:
         self.storage_dir = env.storage_dir
         self._ensure_dirs()
         self._patcher_version_cache: Dict[Tuple[str, int, float], str] = {}
+        self.trust = reseam.TrustStore(self.workspace_dir / "reseam_trust.json")
+        self.reseam_engine_pin = reseam.load_engine_pin()
 
     def _ensure_dirs(self) -> None:
         self.assets_dir.mkdir(parents=True, exist_ok=True)
@@ -362,7 +368,7 @@ class AssetsManager:
 
     @staticmethod
     def _select_github_release(
-        data: Any, want_prerelease: bool, require_bundle: bool = False
+        data: Any, want_prerelease: bool, require_bundle: bool = False, engine: str = ""
     ) -> Optional[Dict[str, Any]]:
         """Pick the correct release object from a GitHub API payload.
 
@@ -371,13 +377,15 @@ class AssetsManager:
         * Pre-release mode: the newest release of ANY channel (see
           ``pick_newest_release``), since a stable cut after the last dev
           build is newer than it.
-        * ``require_bundle``: only releases that ship a patches file count, so a
-          release in a format we cannot run (Reseam-only) never shadows an older
-          usable one. A dict without a bundle yields None (caller falls back to
-          the list).
+        * ``require_bundle``: only releases that ship a patches file the source's
+          engine (``engine``, "" = auto) can run count, so a release in a format
+          we cannot run never shadows an older usable one. A dict without a
+          bundle yields None (caller falls back to the list).
         """
         if isinstance(data, dict):
-            if require_bundle and not has_patch_bundle(data):
+            if require_bundle and not has_patch_bundle(data, engine):
+                return None
+            if not want_prerelease and is_prerelease(data):
                 return None
             return data
         if not isinstance(data, list) or not data:
@@ -385,7 +393,7 @@ class AssetsManager:
         if require_bundle:
             data = [
                 r for r in data
-                if isinstance(r, dict) and r.get("draft") is not True and has_patch_bundle(r)
+                if isinstance(r, dict) and r.get("draft") is not True and has_patch_bundle(r, engine)
             ]
             if not data:
                 return None
@@ -393,7 +401,7 @@ class AssetsManager:
             return pick_newest_release(data)
         # Stable: first non-prerelease, else first entry.
         for rel in data:
-            if isinstance(rel, dict) and not rel.get("prerelease") and rel.get("draft") is not True:
+            if isinstance(rel, dict) and not is_prerelease(rel) and rel.get("draft") is not True:
                 return rel
         return data[0] if isinstance(data[0], dict) else None
 
@@ -497,7 +505,7 @@ class AssetsManager:
         for rel in payload:
             if not isinstance(rel, dict) or rel.get("draft") is True:
                 continue
-            if bool(rel.get("prerelease")) != want_prerelease:
+            if is_prerelease(rel) != want_prerelease:
                 continue
             asset = next(
                 (
@@ -512,7 +520,7 @@ class AssetsManager:
                 PatchRelease(
                     tag=rel.get("tag_name", "") or "",
                     published=(rel.get("published_at") or "")[:10],
-                    prerelease=bool(rel.get("prerelease")),
+                    prerelease=is_prerelease(rel),
                     asset_name=asset["name"],
                     url=asset.get("browser_download_url", "") or "",
                     size=int(asset.get("size") or 0),
@@ -542,6 +550,16 @@ class AssetsManager:
 
     def read_bundle_manifest(self, path: Path) -> BundleManifest:
         """Read Name/Version/Patcher-Version from a bundle's JAR manifest."""
+        if reseam.is_reseam_bundle(path):
+            rm = reseam.read_manifest(path)
+            reseam.check_engine(rm.engine, self.reseam_engine_pin)
+            return BundleManifest(
+                name=rm.name,
+                version=rm.version,
+                patcher_version=rm.engine,
+                engine=reseam.ENGINE_RESEAM,
+                signer_key=rm.public_key,
+            )
         try:
             with zipfile.ZipFile(path) as zf:
                 try:
@@ -640,11 +658,16 @@ class AssetsManager:
         dest_dir = self.assets_dir / source_name
         if src.resolve().parent == dest_dir.resolve():
             raise ValueError("Pick a patch file outside the EnhanciPy assets folder.")
+        is_reseam = manifest.engine == reseam.ENGINE_RESEAM
+        if is_reseam:
+            # Before the old bundle is dropped: a different key than the one
+            # pinned for this name must leave the current bundle intact.
+            self.trust.verify(source_name, manifest.signer_key)
         dest_dir.mkdir(parents=True, exist_ok=True)
         for old in dest_dir.glob("Patches-*"):
             old.unlink(missing_ok=True)
         tag = manifest.version if manifest.version.startswith("v") else f"v{manifest.version}"
-        dest = dest_dir / f"Patches-{tag}.mpp"
+        dest = dest_dir / f"Patches-{tag}.{'reseam' if is_reseam else 'mpp'}"
         # copyfile (not copy2): fresh mtime keeps newest-mtime selection correct.
         shutil.copyfile(src, dest)
         return dest
@@ -653,6 +676,7 @@ class AssetsManager:
         """Delete assets/<source>/ of an imported source."""
         if not source_name or "/" in source_name:
             return
+        self.trust.forget(source_name)
         shutil.rmtree(self.assets_dir / source_name, ignore_errors=True)
 
     def local_release_info(self, source_name: str) -> Optional[AssetReleaseInfo]:
@@ -660,25 +684,31 @@ class AssetsManager:
         local = sources_mgr.get_local_source(source_name)
         if not local:
             return None
+        is_reseam = local.engine == reseam.ENGINE_RESEAM
+        ext = "reseam" if is_reseam else "mpp"
         bundles = sorted(
-            (self.assets_dir / source_name).glob("Patches-*.mpp"),
+            (self.assets_dir / source_name).glob(f"Patches-*.{ext}"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
         if not bundles:
             return None
-        cli, _ = self.select_cli_for_bundle(local.patcher_version)
-        if cli is None:
-            return None
+        cli_version = ""
+        if not is_reseam:
+            cli, _ = self.select_cli_for_bundle(local.patcher_version)
+            if cli is None:
+                return None
+            cli_version = cli.stem.removeprefix("CLI-")
         return AssetReleaseInfo(
             source_name=source_name,
             patches_version=bundles[0].stem.removeprefix("Patches-"),
-            patches_ext="mpp",
+            patches_ext=ext,
             patches_url="",
             patches_size=0,
-            cli_version=cli.stem.removeprefix("CLI-"),
+            cli_version=cli_version,
             cli_url="",
             cli_size=0,
+            engine=reseam.ENGINE_RESEAM if is_reseam else "",
         )
 
     def fetch_source_release_info(self, source_name: str) -> Optional[AssetReleaseInfo]:
@@ -705,6 +735,8 @@ class AssetsManager:
         patches_size = 0
         patches_ext = self.get_patches_extension(source_name)
         extra_assets = {}
+        engine = ""
+        index_urls: List[str] = []
 
         patches_resolved_via_custom_api = False
 
@@ -730,7 +762,9 @@ class AssetsManager:
                 r = requests.get(patches_api_url, headers=headers, timeout=8)
                 if r.status_code == 200:
                     data = r.json()
-                    release_obj = self._select_github_release(data, use_prerelease, require_bundle=True)
+                    release_obj = self._select_github_release(
+                        data, use_prerelease, require_bundle=True, engine=src_info.engine
+                    )
                     if release_obj is None and not use_prerelease:
                         # /releases/latest has no bundle we can run (e.g. a source
                         # that moved to a newer format): walk the release list.
@@ -741,30 +775,46 @@ class AssetsManager:
                         )
                         if r_list.status_code == 200:
                             release_obj = self._select_github_release(
-                                r_list.json(), False, require_bundle=True
+                                r_list.json(), False, require_bundle=True, engine=src_info.engine
                             )
                     if release_obj:
-                        chosen_prerelease = bool(release_obj.get("prerelease"))
+                        chosen_prerelease = is_prerelease(release_obj)
                         patches_ver = release_obj.get("tag_name", "") or ""
                         changelog = release_obj.get("body", "") or ""
+                        engine = reseam.detect_engine(src_info.engine, release_obj)
 
-                        for asset in release_obj.get("assets", []):
-                            name = asset.get("name", "")
-                            dl_url = asset.get("browser_download_url", "")
-                            sz = int(asset.get("size", 0))
+                        if engine == reseam.ENGINE_RESEAM:
+                            bundle = reseam.bundle_asset(release_obj)
+                            if bundle:
+                                patches_ext = "reseam"
+                                patches_url = bundle.get("browser_download_url", "") or ""
+                                patches_size = int(bundle.get("size", 0))
+                                idx_asset = reseam.index_asset(release_obj) or {}
+                                index_urls = [idx_asset.get("browser_download_url") or src_info.json_url]
+                        else:
+                            for asset in release_obj.get("assets", []):
+                                name = asset.get("name", "")
+                                dl_url = asset.get("browser_download_url", "")
+                                sz = int(asset.get("size", 0))
 
-                            if name.endswith(".asc") or name.endswith(".json") or any(x in name.lower() for x in ["sha256", "sha1", "md5", "checksum"]):
-                                continue
+                                if name.endswith(".asc") or name.endswith(".json") or any(x in name.lower() for x in ["sha256", "sha1", "md5", "checksum"]):
+                                    continue
 
-                            # Detect actual extension if different
-                            for ext_candidate in ["mpp", "rvp", "jar"]:
-                                if name.endswith(f".{ext_candidate}"):
-                                    patches_ext = ext_candidate
-                                    patches_url = dl_url
-                                    patches_size = sz
-                                    break
-                            else:
-                                extra_assets[name] = (dl_url, sz)
+                                # Detect actual extension if different
+                                for ext_candidate in ["mpp", "rvp", "jar"]:
+                                    if name.endswith(f".{ext_candidate}"):
+                                        patches_ext = ext_candidate
+                                        patches_url = dl_url
+                                        patches_size = sz
+                                        break
+                                else:
+                                    extra_assets[name] = (dl_url, sz)
+
+                        if not patches_url:
+                            # The release has no file for the engine this source uses
+                            # (e.g. an explicit engine override): it is not usable.
+                            patches_ver = ""
+                            changelog = ""
                 elif r.status_code == 404:
                     # GitLab fallback (explicit id or repo path as project id)
                     gl_id = src_info.gitlab_id or repo.replace("/", "%2F")
@@ -790,6 +840,24 @@ class AssetsManager:
                     changelog = custom["description"]
                     patches_size = 0
                     patches_ext = "mpp" if patches_url.endswith(".mpp") else "rvp"
+        index = None
+        if not patches_ver and src_info.engine in ("", reseam.ENGINE_RESEAM) and src_info.json_url:
+            # No GitHub release: the source's index link may itself be a Reseam index.
+            index = self._fetch_reseam_index([src_info.json_url])
+            entry = reseam.pick_index_release(index, use_prerelease) if index else None
+            if entry:
+                engine = reseam.ENGINE_RESEAM
+                patches_ver = entry.version
+                patches_url = entry.url
+                patches_ext = "reseam"
+                changelog = entry.description
+
+        if engine == reseam.ENGINE_RESEAM:
+            if not patches_ver or not patches_url:
+                return None
+            return self._reseam_release_info(
+                src_info, patches_ver, patches_url, patches_size, changelog, index_urls, index
+            )
 
         # Effective JSON URL follows the chosen release's channel (main <-> dev).
         effective_json_url = sources_mgr.get_effective_json_url(
@@ -842,6 +910,101 @@ class AssetsManager:
             extra_assets=extra_assets,
         )
 
+    # --- Reseam sources ---
+
+    def reseam_bundle_path(self, info: AssetReleaseInfo) -> Path:
+        return self.assets_dir / info.source_name / f"Patches-{info.patches_version}.{info.patches_ext}"
+
+    @staticmethod
+    def _fetch_reseam_index(urls: List[str]) -> Optional[reseam.ReseamIndex]:
+        """First of ``urls`` serving a Reseam index. No GitHub token goes out: these hosts need not be GitHub."""
+        for url in urls:
+            if not url:
+                continue
+            try:
+                r = requests.get(url, headers={"User-Agent": USER_AGENT_GITHUB}, timeout=15)
+                if r.status_code == 200:
+                    index = reseam.parse_index(r.json())
+                    if index:
+                        return index
+            except (requests.RequestException, ValueError):
+                continue
+        return None
+
+    def _reseam_release_info(
+        self,
+        src_info: SourceInfo,
+        version: str,
+        url: str,
+        size: int,
+        changelog: str,
+        index_urls: List[str],
+        index: Optional[reseam.ReseamIndex] = None,
+    ) -> AssetReleaseInfo:
+        """Release info for a Reseam bundle. The index's signer key is checked now,
+        before any download; the bundle's own key is checked after it (``verify_reseam_bundle``)."""
+        index = index or self._fetch_reseam_index(index_urls)
+        if index:
+            self.trust.verify(src_info.source, index.public_key, src_info.public_key)
+        return AssetReleaseInfo(
+            source_name=src_info.source,
+            patches_version=version,
+            patches_ext="reseam",
+            patches_url=url,
+            patches_size=size,
+            cli_version="",
+            cli_url="",
+            cli_size=0,
+            changelog=changelog,
+            engine=reseam.ENGINE_RESEAM,
+        )
+
+    def _download_reseam(
+        self,
+        info: AssetReleaseInfo,
+        progress_callback: Optional[Callable[[str, int, int, str], None]],
+        cancel_event: Optional[threading.Event],
+        file_start_callback: Optional[Callable[[str, int], None]],
+    ) -> DownloadResult:
+        """Download the one bundle file; a Reseam source has no CLI jar."""
+        target = self.reseam_bundle_path(info)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() and (info.patches_size <= 0 or target.stat().st_size == info.patches_size):
+            return DownloadResult.OK
+        if cancel_event is not None and cancel_event.is_set():
+            return DownloadResult.CANCELLED
+        label = target.name
+        if file_start_callback:
+            file_start_callback(label, info.patches_size)
+
+        def prog(cur, tot, pct):
+            if progress_callback:
+                progress_callback(label, cur, tot, pct)
+
+        return download_file_ex(info.patches_url, target, info.patches_size, prog, cancel_event=cancel_event)
+
+    def verify_reseam_bundle(self, info: AssetReleaseInfo) -> reseam.ReseamManifest:
+        """Check a downloaded bundle before anything runs it: signer key, then engine.
+
+        A refused bundle is deleted. Raises ``ReseamRefusal`` with a user-facing message.
+        """
+        path = self.reseam_bundle_path(info)
+        src = sources_mgr.get_source(info.source_name)
+        shipped = src.public_key if src else ""
+        try:
+            manifest = reseam.read_manifest(path)
+            self.trust.verify(info.source_name, manifest.public_key, shipped)
+            reseam.check_engine(
+                manifest.engine, self.reseam_engine_pin, what=f"The '{info.source_name}' patch bundle"
+            )
+        except reseam.ReseamRefusal:
+            path.unlink(missing_ok=True)
+            raise
+        except ValueError as e:
+            path.unlink(missing_ok=True)
+            raise reseam.ReseamRefusal(f"The '{info.source_name}' patch bundle is not usable: {e}") from e
+        return manifest
+
     def download_assets(
         self,
         info: AssetReleaseInfo,
@@ -859,6 +1022,9 @@ class AssetsManager:
         files are downloaded at the same time (classic downloadBatchAria2c
         parity) so the UI can show both gauges simultaneously.
         """
+        if info.engine == reseam.ENGINE_RESEAM:
+            return self._download_reseam(info, progress_callback, cancel_event, file_start_callback)
+
         src_dir = self.assets_dir / info.source_name
         src_dir.mkdir(parents=True, exist_ok=True)
 

@@ -81,6 +81,16 @@ def order_versions(versions: List["ScrapedVersion"]) -> List["ScrapedVersion"]:
     pinned = {id(v) for v in recommended}
     return recommended + [v for v in ordered if id(v) not in pinned]
 
+
+def is_wear_os_listing(name: str, slug: str = "") -> bool:
+    """True for an APKMirror listing of the watch build (e.g. "YouTube Music (Wear OS)").
+
+    The watch app shares its package name with the phone app, so the app_exists
+    API can answer with the Wear OS listing for a phone package.
+    """
+    return "wear os" in name.lower() or "wear-os" in slug.lower()
+
+
 class APKMirrorScraper:
     """Scrapes APKMirror for app versions and download links."""
 
@@ -170,7 +180,7 @@ class APKMirrorScraper:
                     slug_match = re.search(r"/([^/]+)/$", link)
                     slug = slug_match.group(1) if slug_match else None
                     name = (app.get("name") or "").strip()
-                    if pkg and slug and name:
+                    if pkg and slug and name and not is_wear_os_listing(name, slug):
                         result[pkg] = {"appName": name, "apkmirrorAppName": slug}
             except Exception:
                 continue

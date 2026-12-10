@@ -20,7 +20,8 @@ from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult, app_installer, rish_export_name
-from src.patcher import PatchExecutionConfig, patcher_engine
+from src.patcher import PatchExecutionConfig, input_apk_for, patcher_engine
+from src.reseam import ENGINE_RESEAM, latest_bundle, load_pin, previous_pin
 from src.sources import sources_mgr
 from src.theme import palette
 from src.tui.screens.base import BaseScreen
@@ -83,9 +84,7 @@ class PatchProgressScreen(BaseScreen):
         options_list = app_info.get("configured_options", [])
 
         # Paths
-        input_apk = app_info.get("apk_path") or app_info.get("imported_file")
-        if not input_apk or not Path(input_apk).exists():
-            input_apk = assets_mgr.workspace_dir / "apps" / app_name / f"{app_ver}.apk"
+        input_apk = input_apk_for(app_info, assets_mgr.workspace_dir)
 
         output_apk = assets_mgr.workspace_dir / "apps" / app_name / f"{app_ver}-{source_name}.apk"
         self.output_apk = output_apk
@@ -108,16 +107,24 @@ class PatchProgressScreen(BaseScreen):
             cli_jars = list(assets_mgr.assets_dir.glob("CLI-*.jar"))
         src_dir = assets_mgr.assets_dir / source_name
         patch_files = list(src_dir.glob("Patches-*.*"))
-        patch_bins = [p for p in patch_files if p.suffix.lower() in [".jar", ".rvp", ".mpp"]]
+        # The app list says which engine this app came from; never mix formats by file age
+        # (a source can hold both a .mpp and a .reseam after switching channels).
+        want_reseam = app_info.get("engine") == ENGINE_RESEAM
+        if want_reseam:
+            newest = latest_bundle(src_dir)
+            patch_bins = [newest] if newest else []
+        else:
+            patch_bins = [p for p in patch_files if p.suffix.lower() in (".jar", ".rvp", ".mpp")]
 
-        if not cli_jars or not patch_bins or not Path(input_apk).exists():
+        # A Reseam bundle is run by the launcher; every other bundle needs a CLI jar.
+        if not patch_bins or not Path(input_apk).exists() or (not want_reseam and not cli_jars):
             self.app.push_screen(
                 MessageDialog("Error", "Missing input APK, CLI jar, or patches bundle!")
             )
             return
 
-        latest_cli_jar = max(cli_jars, key=lambda p: p.stat().st_mtime)
         latest_patch_bin = max(patch_bins, key=lambda p: p.stat().st_mtime)
+        latest_cli_jar = None if want_reseam else max(cli_jars, key=lambda p: p.stat().st_mtime)
 
         cfg = PatchExecutionConfig(
             source_name=source_name,
@@ -209,11 +216,49 @@ class PatchProgressScreen(BaseScreen):
                     self.app.push_screen(MessageDialog("Success", "Patching completed successfully! Click 'Install & Finalize' to install or export."))
                 else:
                     status_lbl.update("Status: [bold $enh-danger]✗ Patching Failed![/]")
-                    self.app.push_screen(MessageDialog("Patching Failed", msg))
+                    if (
+                        patcher_engine.last_engine_failed
+                        and config.is_on("PREVIOUS_RESEAM_ENGINE")
+                        and not cfg.use_previous_engine
+                    ):
+                        self._offer_previous_engine(cfg, msg)
+                    else:
+                        self.app.push_screen(MessageDialog("Patching Failed", msg))
             except Exception:
                 pass
 
         self.app.call_from_thread(finalize_ui)
+
+    def _offer_previous_engine(self, cfg: PatchExecutionConfig, msg: str) -> None:
+        """The engine itself failed and the user opted in: offer the same build on the previous engine."""
+        older = previous_pin(load_pin())
+        if older is None:
+            self.app.push_screen(
+                MessageDialog("Patching Failed", f"{msg}\n\nNo previous Reseam engine is available to retry with.")
+            )
+            return
+        self.app.push_screen(
+            ConfirmDialog(
+                "Reseam Engine Failed",
+                f"{msg}\n\nThe newest engine failed, and this may be the engine rather than the patch bundle. "
+                f"Retry the same build with the previous engine ({older['engine']})?",
+                yes_label="Yes, Retry",
+                no_label="No, Cancel",
+                yes_class="btn-success",
+                no_class="btn-danger",
+            ),
+            lambda retry: self._retry_previous_engine(cfg) if retry else None,
+        )
+
+    def _retry_previous_engine(self, cfg: PatchExecutionConfig) -> None:
+        cfg.use_previous_engine = True
+        self.query_one("#progress-bar", ProgressBar).update(progress=0)
+        self.query_one("#status-label", Label).update(
+            "Status: [bold $enh-warning]Retrying with the previous engine...[/]"
+        )
+        self.patch_in_progress = True
+        self._start_elapsed_timer()
+        self.run_patcher_worker(cfg)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         btn_id = event.button.id
@@ -245,7 +290,10 @@ class PatchProgressScreen(BaseScreen):
 
         modal = ProgressModal("Installing APK", "Finalizing, signing, and installing APK...")
         self.app.push_screen(modal)
-        self.run_install_worker(modal, app_name, pkg_name, app_ver, source_name)
+        self.run_install_worker(
+            modal, app_name, pkg_name, app_ver, source_name,
+            app_info.get("engine") == ENGINE_RESEAM,
+        )
 
     @work(thread=True)
     def run_install_worker(
@@ -255,6 +303,7 @@ class PatchProgressScreen(BaseScreen):
         pkg_name: str,
         app_ver: str,
         source_name: str,
+        reseam: bool,
     ) -> None:
         try:
             # Live re-probe (refresh=True): a stale boot-time negative must not
@@ -272,6 +321,7 @@ class PatchProgressScreen(BaseScreen):
                 has_rish,
                 progress_callback=lambda m: modal.update_message(m),
                 stock_apk=getattr(self, "input_apk", None),
+                reseam=reseam,
             )
             if getattr(res, "pkg_name", None):
                 self._install_ctx["pkg_name"] = res.pkg_name

@@ -9,6 +9,8 @@ apps_meta/
 bin/
 cli_cache/
 storage/
+reseam_engine_key.p12
+reseam_runtime/
 
 # User data and local state
 keystore/
@@ -22,6 +24,7 @@ bundle_patcher_sources.json
 github_token.json
 github_api_log.json
 apkmirror_config.json
+reseam_trust.json
 
 # Internal agent/dev notes (local only)
 AGENTS.md

@@ -40,6 +40,9 @@ TOGGLE_KEYS = [
     ("CACHE_CLI", "Cache CLI Jar", "Cache downloaded CLI binaries locally across runs"),
     ("ENABLE_MULTIPATCHER", "Multi-Patcher (Experimental)", "Combine and merge patches from up to 3 sources"),
     ("AUTO_UPDATE", "Auto Update", "Automatically check for and install EnhanciPy updates on launch"),
+    ("IGNORE_APP_VERSIONS", "Ignore App Versions (Reseam)", "Patch any app version, not just the ones a bundle lists. The app may crash or misbehave"),
+    ("LEAVE_OUT_FAILED_PATCHES", "Leave Out Failed Patches (Reseam)", "Skip a failed patch and finish the build. Patches that depend on it may not run, so the app can lack features you chose"),
+    ("PREVIOUS_RESEAM_ENGINE", "Previous Reseam Engine", "Off: always use the newest engine. On: if the engine fails to start or crashes, EnhanciPy warns you and offers to retry with the previous engine from the last release"),
 ]
 
 RISH_FLAGS = [
@@ -134,7 +137,7 @@ class SettingsScreen(BaseScreen):
             self.app.push_screen(modal)
             self.run_auto_upgrade_worker(modal)
         elif result == "dependencies":
-            modal = ProgressModal("Runtime Dependencies", "Checking bin/aapt2 and bin/APKEditor.jar...")
+            modal = ProgressModal("Runtime Dependencies", "Checking bin/aapt2, bin/APKEditor.jar and the Reseam engine...")
             self.app.push_screen(modal)
             self.run_deps_worker(modal)
 
@@ -253,10 +256,16 @@ class SettingsScreen(BaseScreen):
                 f"Downloading {label}... {int(cur * 100 / total) if total else 0}%"
             )
         )
+        from src.reseam_runtime import get_runtime
+
+        report = get_runtime().health(progress=modal.update_message)
         self.app.call_from_thread(modal.safe_dismiss)
         self.app.call_from_thread(
             self.app.push_screen,
-            MessageDialog("Runtime Dependencies", f"{summary}\n\nLocation: {deps.bin_dir}"),
+            MessageDialog(
+                "Runtime Dependencies",
+                f"{summary}\n\nLocation: {deps.bin_dir}\n\nReseam engine:\n{report.summary()}",
+            ),
         )
 
     def action_theme_select(self) -> None:
