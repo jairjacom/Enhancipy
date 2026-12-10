@@ -249,5 +249,31 @@ class TestLatestBundle(unittest.TestCase):
         self.assertIsNone(tracker.latest_bundle("[]", lambda url: b""))
 
 
+class TestSmokeTestWithoutBundle(unittest.TestCase):
+    def test_no_bundle_means_the_stub_was_not_patched_and_the_smoke_test_fails(self):
+        class Report:
+            ok = True
+
+            @staticmethod
+            def summary():
+                return "Health: ok"
+
+        class Runtime:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def health(self):
+                return Report()
+
+        original = tracker.ReseamRuntime
+        tracker.ReseamRuntime = Runtime
+        try:
+            ok, summary = tracker.smoke_test(PIN, None)
+        finally:
+            tracker.ReseamRuntime = original
+        self.assertFalse(ok)
+        self.assertIn("no bundle could be downloaded", summary)
+
+
 if __name__ == "__main__":
     unittest.main()

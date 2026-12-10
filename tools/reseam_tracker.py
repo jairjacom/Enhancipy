@@ -164,7 +164,7 @@ def smoke_test(pin: dict, bundle: Optional[Tuple[str, bytes]] = None) -> Tuple[b
         if not report.ok:
             return False, "\n".join(lines)
         if bundle is None:
-            return True, "\n".join(lines + ["Stub APK: skipped, no bundle could be downloaded."])
+            return False, "\n".join(lines + ["Stub APK: not patched, no bundle could be downloaded."])
         ok, detail = patch_stub(runtime, work, *bundle)
         return ok, "\n".join(lines + [detail])
 
