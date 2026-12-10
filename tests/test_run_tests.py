@@ -34,3 +34,24 @@ def test_docs_only_change_runs_only_cheap_sync_tests():
     picked = rt.select(["NOTES.md"])
     assert "tests/test_version_sync.py" in picked
     assert "tests/test_rish_script.py" not in picked
+
+
+def _run_main(monkeypatch, tmp_path, args, rc=0):
+    green = tmp_path / "tests-green"
+    green.touch()
+    monkeypatch.setattr(rt.subprocess, "call", lambda cmd, cwd=None: rc)
+    got = rt.main([*args, "--green-file", str(green), "--green-key", "TREE BASE"])
+    return got, green.read_text(encoding="utf-8")
+
+
+def test_full_suite_pass_records_green(monkeypatch, tmp_path):
+    assert _run_main(monkeypatch, tmp_path, ["files", ".info"]) == (0, "TREE BASE\n")
+
+
+def test_subset_pass_is_not_recorded_green(monkeypatch, tmp_path):
+    # A later push of the same tree must still run the full suite.
+    assert _run_main(monkeypatch, tmp_path, ["files", "src/sources.py"]) == (0, "")
+
+
+def test_full_suite_failure_is_not_recorded_green(monkeypatch, tmp_path):
+    assert _run_main(monkeypatch, tmp_path, ["full"], rc=1) == (1, "")

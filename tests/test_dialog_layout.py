@@ -18,6 +18,7 @@ os.environ.setdefault("ENHANCIFY_BOOT_SECONDS", "0.01")
 from textual.widgets import Button, Label, LoadingIndicator, SelectionList
 
 from src.tui.app import EnhancifyApp
+from src.tui.screens.main_menu import MainMenuScreen
 from src.tui.screens.options_edit import comma_list_items
 from src.tui.widgets.dialogs import (
     ChecklistDialog,
@@ -41,6 +42,9 @@ def _run_async(coro):
 
 def _screen_text(app) -> str:
     return "\n".join(s.text for s in app.screen._compositor.render_strips())
+
+
+from ui_wait import wait_for
 
 
 async def _push(app, pilot, screen, callback=None):
@@ -199,11 +203,19 @@ class TestDialogLayout(unittest.TestCase):
         self.assertTrue(still_open)
 
     def test_footer_row_has_no_scrollbar_glyphs(self):
+        def last_row(app) -> str:
+            return app.screen._compositor.render_strips()[-1].text
+
         async def scenario():
             app = EnhancifyApp()
             async with app.run_test(size=SIZE) as pilot:
-                await pilot.pause()
-                return app.screen._compositor.render_strips()[-1].text
+                # The boot screen comes first; under load one pause is not enough
+                # for the main menu and its footer to be composited.
+                await wait_for(
+                    pilot,
+                    lambda: isinstance(app.screen, MainMenuScreen) and last_row(app).strip(),
+                )
+                return last_row(app)
 
         last = _run_async(scenario())
         self.assertIn("Patch App", last)

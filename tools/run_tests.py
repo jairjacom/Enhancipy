@@ -5,17 +5,26 @@
     python tools/run_tests.py files PATH [PATH...] # explicit changed paths (used by the pre-push hook)
     python tools/run_tests.py --plan files PATH... # print the selection, run nothing
 
+--green-file PATH --green-key KEY appends KEY to PATH only when the full suite
+ran and passed. The pre-push hook skips a tree whose key is already there, so a
+pass on a selected subset must never be recorded as green.
+
 Selection is by import graph: a test file runs if it imports a changed src
 module or anything that (transitively) imports one. A change to a path the
 graph cannot place (config files, tests/conftest.py, tools/, unknown top-level
 files) selects the full suite. Release files (.info, CHANGELOG.md,
 docs/features.json, README.md) also select the full suite: that is the one
 gate that needs everything.
+
+When pytest-xdist is installed, runs of more than one test file are spread
+across all cores (-n auto); without it they run serially.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +82,7 @@ def _imports(path: Path, known: set[str]) -> set[str]:
     return found
 
 
+@functools.cache
 def build_graph():
     src_files = {_module_name(p): p for p in (ROOT / "src").rglob("*.py")}
     known = set(src_files)
@@ -150,9 +160,21 @@ def _git_changed(base: str) -> list[str]:
     return out.split()
 
 
+def _pop_option(argv: list[str], name: str) -> str | None:
+    if name not in argv:
+        return None
+    i = argv.index(name)
+    value = argv[i + 1]
+    del argv[i:i + 2]
+    return value
+
+
 def main(argv: list[str]) -> int:
+    argv = list(argv)
     plan_only = "--plan" in argv
     argv = [a for a in argv if a != "--plan"]
+    green_file = _pop_option(argv, "--green-file")
+    green_key = _pop_option(argv, "--green-key")
     mode = argv[0] if argv else "changed"
     if mode == "full":
         sel = FULL
@@ -169,10 +191,16 @@ def main(argv: list[str]) -> int:
     else:
         cmd = [sys.executable, "-m", "pytest", *sel, "-q", "-x"]
         print(f"run_tests: {len(sel)} test files")
+    if (sel == FULL or len(sel) > 1) and importlib.util.find_spec("xdist"):
+        cmd += ["-n", "auto"]
     if plan_only:
         print("\n".join(sel) if sel != FULL else "(all)")
         return 0
-    return subprocess.call(cmd, cwd=ROOT)
+    rc = subprocess.call(cmd, cwd=ROOT)
+    if rc == 0 and sel == FULL and green_file and green_key:
+        with open(green_file, "a", encoding="utf-8") as fh:
+            fh.write(green_key + "\n")
+    return rc
 
 
 if __name__ == "__main__":

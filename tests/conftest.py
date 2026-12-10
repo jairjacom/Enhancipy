@@ -9,6 +9,14 @@ os.environ.setdefault("ENHANCIFY_BOOT_SECONDS", "0.01")
 REPO_CONFIG = Path(__file__).resolve().parent.parent / ".config"
 
 
+@pytest.fixture(autouse=True)
+def reset_boot_seconds(monkeypatch):
+    """Some tests lengthen the boot screen by writing os.environ directly.
+    Restore the short boot after each one: under pytest-xdist the next test on
+    the same worker is arbitrary and would otherwise inherit a 10s boot."""
+    monkeypatch.setenv("ENHANCIFY_BOOT_SECONDS", "0.01")
+
+
 @pytest.fixture(autouse=True, scope="session")
 def isolate_user_config(tmp_path_factory):
     """Point the src.config singleton at a throwaway .config for the whole run.

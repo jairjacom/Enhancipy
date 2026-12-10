@@ -82,8 +82,8 @@ class TestBootScreen(unittest.TestCase):
         from src.tui.screens.main_menu import MainMenuScreen
         from src.tui.widgets.status_bar import CyberStatusBar
 
-        # Long enough to inspect both phases, then it auto-advances.
-        os.environ["ENHANCIFY_BOOT_SECONDS"] = "1.0"
+        # Long enough to inspect both phases even on a loaded machine, then it auto-advances.
+        os.environ["ENHANCIFY_BOOT_SECONDS"] = "3.0"
 
         async def _run():
             app = EnhancifyApp()
@@ -121,11 +121,10 @@ class TestBootScreen(unittest.TestCase):
                     self.assertIn("Release      :", info)
 
                     # Auto-advance to the main menu
-                    for _ in range(300):
-                        if isinstance(app.screen, MainMenuScreen):
-                            break
-                        await pilot.pause(0.02)
-                    self.assertIsInstance(app.screen, MainMenuScreen)
+                    self.assertTrue(
+                        await _wait_for(lambda: isinstance(app.screen, MainMenuScreen), pilot),
+                        "boot screen never advanced to the main menu",
+                    )
 
                     # Feature 7: classic status block on top of the main menu
                     bar = app.screen.query_one(CyberStatusBar)
@@ -506,8 +505,11 @@ class TestConfigureDialogs(unittest.TestCase):
                     # Toggle it via the animated switch API
                     switches[0].toggle()
                     self.assertTrue(switches[0].value)
-                    await pilot.pause(0.4)  # let the knob animation finish
-                    self.assertGreaterEqual(switches[0]._anim, 0.99)
+                    # Wait for the knob animation to finish (under load it can take longer than 0.4s).
+                    self.assertTrue(
+                        await _wait_for(lambda: switches[0]._anim >= 0.99, pilot),
+                        "switch animation never reached ON",
+                    )
 
                     # Save applies the change
                     await pilot.click("#btn-save")
