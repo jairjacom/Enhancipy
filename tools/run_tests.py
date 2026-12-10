@@ -5,6 +5,10 @@
     python tools/run_tests.py files PATH [PATH...] # explicit changed paths (used by the pre-push hook)
     python tools/run_tests.py --plan files PATH... # print the selection, run nothing
 
+--green-file PATH --green-key KEY appends KEY to PATH only when the full suite
+ran and passed. The pre-push hook skips a tree whose key is already there, so a
+pass on a selected subset must never be recorded as green.
+
 Selection is by import graph: a test file runs if it imports a changed src
 module or anything that (transitively) imports one. A change to a path the
 graph cannot place (config files, tests/conftest.py, tools/, unknown top-level
@@ -150,9 +154,21 @@ def _git_changed(base: str) -> list[str]:
     return out.split()
 
 
+def _pop_option(argv: list[str], name: str) -> str | None:
+    if name not in argv:
+        return None
+    i = argv.index(name)
+    value = argv[i + 1]
+    del argv[i:i + 2]
+    return value
+
+
 def main(argv: list[str]) -> int:
+    argv = list(argv)
     plan_only = "--plan" in argv
     argv = [a for a in argv if a != "--plan"]
+    green_file = _pop_option(argv, "--green-file")
+    green_key = _pop_option(argv, "--green-key")
     mode = argv[0] if argv else "changed"
     if mode == "full":
         sel = FULL
@@ -172,7 +188,11 @@ def main(argv: list[str]) -> int:
     if plan_only:
         print("\n".join(sel) if sel != FULL else "(all)")
         return 0
-    return subprocess.call(cmd, cwd=ROOT)
+    rc = subprocess.call(cmd, cwd=ROOT)
+    if rc == 0 and sel == FULL and green_file and green_key:
+        with open(green_file, "a", encoding="utf-8") as fh:
+            fh.write(green_key + "\n")
+    return rc
 
 
 if __name__ == "__main__":
