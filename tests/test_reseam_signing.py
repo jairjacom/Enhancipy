@@ -246,7 +246,7 @@ class TestInstallerFinalSigner(_Base):
     def test_root_mode_never_resigns(self):
         self.use_custom(self.make_p12("rsa.p12", "mine", "RSA"), "mine")
         (self.ws / "system").mkdir()
-        (self.ws / "system" / "mount.sh").write_text("#!/bin/sh\nexit 0\n")
+        (self.ws / "system" / "mount.sh").write_text(f"#!{shutil.which('bash')}\nexit 0\n")
         sign, _ = self.install(reseam=True, has_root=True)
         sign.assert_not_called()
 
