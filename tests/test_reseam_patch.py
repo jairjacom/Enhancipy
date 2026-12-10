@@ -444,8 +444,14 @@ class TestPatcherEngineDispatch(PatchCase):
                     result(True), writes_output=True)
         self.engine.run_patch(self.cfg())
         text = (self.td / "ws" / "storage" / "patch_log.txt").read_text()
-        self.assertIn("PATCHING LOGS", text)
-        self.assertIn("Applied: yt.one", text)
+        self.assertTrue(text.startswith("╔"))
+        for section in ("DEVICE INFO", "APP INFO", "RESEAM ENGINE", "JVM ARGUMENTS", "PATCH ARGUMENTS"):
+            self.assertIn(f"║ {section}\n", text)
+        self.assertIn("Native libs       : ", text)
+        self.assertIn("Engine            : ", text)
+        self.assertIn("Total Patches Enabled   : 1", text)
+        self.assertLess(text.index("PATCHING LOGS ==="), text.index("Executing:"))
+        self.assertLess(text.index("Executing:"), text.index("Applied: yt.one"))
 
     def test_a_second_run_keeps_the_first_runs_log_as_prev(self):
         self.script(event(event="patch_finished", id="yt.one", status="applied", reason=""),
