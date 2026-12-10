@@ -1,5 +1,34 @@
 # EnhanciPy Changelog
 
+## [v1.13.0] — Reseam sources (Anddea v5)
+
+### Added
+
+- **Patch with Reseam sources.** Anddea's newest releases (v5) use a new
+  patch format called Reseam. EnhanciPy now runs it: pick Anddea with
+  pre-release on and patch as usual. The first time you use a Reseam source
+  it shows the signer's key and asks you to trust it; a changed key is
+  refused. Choose patches from the list the bundle itself provides, and
+  after patching you see how many of your choices were applied.
+- **Reseam health check.** Configure, Runtime Dependencies now checks Java,
+  the Reseam engine and its self-test, and names exactly what is missing.
+- **Three new switches** in Configure, Features Toggles (all off): Ignore
+  App Versions (patch app versions a bundle does not list), Leave Out
+  Failed Patches (finish the build without a patch that fails), and Previous
+  Reseam Engine (after an engine failure, offer to retry with the engine
+  from the last release).
+- **Reseam builds keep your signature.** With Use Custom Keystore on, your
+  keystore signs Reseam builds too; with it off, EnhanciPy's own key signs
+  them, so a new Reseam build updates the last one in place. Changing from
+  one to the other asks for one uninstall.
+- **Your last patch log is kept** next to the new one, so a second run no
+  longer erases the evidence of the first.
+
+### Fixed
+
+- **Watch builds picked for phone apps.** App lists no longer offer the
+  Wear OS (watch) build of a phone app.
+
 ## [v1.12.3] — Anddea works again
 
 ### Fixed

@@ -30,6 +30,8 @@ you allow it, installs the result. You never leave Termux.
 | **Remembers your patch choices** | The patches you tick and the options you set (custom icon, app name, header logo and so on) are saved for each app and source the moment you change them, so the next patch run starts where you left off. A saved file that has since been deleted goes back to its default, with a notice. | Nothing extra | v1.12.0 |
 | **Share the patch log** | After patching, press Share Logs and your phone's share sheet opens with the patch log attached, so you can send it to Telegram, WhatsApp or any other app. The app stays responsive while it opens. | Termux:API | v1.12.1 |
 | **Live patch progress and timer** | The progress bar now moves as each patch is applied instead of sitting at 50%, and a timer shows how long patching has been running and how long it took. | Nothing extra | v1.12.2 |
+| **Reseam switches** | Three switches in Configure, Features Toggles, all off: Ignore App Versions patches versions a bundle does not list, Leave Out Failed Patches finishes a build without the patch that failed, and Previous Reseam Engine offers a retry with the engine from the last release when the engine itself fails. | Nothing extra | v1.13.0 |
+| **Reseam builds keep your signature** | With Use Custom Keystore on, your keystore signs Reseam builds; with it off, EnhanciPy's own key does. A new Reseam build then updates the last one in place, and moving between the two asks for one uninstall. | Nothing extra | v1.13.0 |
 
 ### Sources
 
@@ -39,6 +41,7 @@ you allow it, installs the result. You never leave Termux.
 | **Import Patch File** | Use a `.mpp` patch bundle from your device as a source. The matching patcher is picked or downloaded for you. | Storage access | v1.4.0 |
 | **Older Versions** | Pin one of a source's 5 newest releases as a local source that stays on that version until you delete it. | Nothing extra | v1.8.0 |
 | **Always picks a release it can run** | For every source, EnhanciPy picks the newest release that has a patch file it can run, and shows that version in the source list. A source whose newest release is in a format EnhanciPy does not support yet no longer breaks: it falls back to its previous usable release. | Nothing extra | v1.12.3 |
+| **Reseam sources (Anddea v5)** | Patch with Reseam bundles, the format Anddea's newest releases use. A source's signer key is shown and trusted the first time, and a changed key is refused. The patch list comes from the bundle, and after patching you see how many of your choices were applied. Configure, Runtime Dependencies checks that Java and the engine are ready. | Nothing extra | v1.13.0 |
 
 ### Getting the app
 

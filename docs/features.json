@@ -167,6 +167,30 @@
       "category": "sources",
       "summary": "For every source, EnhanciPy picks the newest release that has a patch file it can run, and shows that version in the source list. A source whose newest release is in a format EnhanciPy does not support yet no longer breaks: it falls back to its previous usable release.",
       "requires": []
+    },
+    {
+      "id": "reseam-sources",
+      "title": "Reseam sources (Anddea v5)",
+      "since": "v1.13.0",
+      "category": "sources",
+      "summary": "Patch with Reseam bundles, the format Anddea's newest releases use. A source's signer key is shown and trusted the first time, and a changed key is refused. The patch list comes from the bundle, and after patching you see how many of your choices were applied. Configure, Runtime Dependencies checks that Java and the engine are ready.",
+      "requires": []
+    },
+    {
+      "id": "reseam-switches",
+      "title": "Reseam switches",
+      "since": "v1.13.0",
+      "category": "patching",
+      "summary": "Three switches in Configure, Features Toggles, all off: Ignore App Versions patches versions a bundle does not list, Leave Out Failed Patches finishes a build without the patch that failed, and Previous Reseam Engine offers a retry with the engine from the last release when the engine itself fails.",
+      "requires": []
+    },
+    {
+      "id": "reseam-signing",
+      "title": "Reseam builds keep your signature",
+      "since": "v1.13.0",
+      "category": "patching",
+      "summary": "With Use Custom Keystore on, your keystore signs Reseam builds; with it off, EnhanciPy's own key does. A new Reseam build then updates the last one in place, and moving between the two asks for one uninstall.",
+      "requires": []
     }
   ]
 }
