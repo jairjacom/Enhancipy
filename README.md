@@ -32,6 +32,7 @@ you allow it, installs the result. You never leave Termux.
 | **Live patch progress and timer** | The progress bar now moves as each patch is applied instead of sitting at 50%, and a timer shows how long patching has been running and how long it took. | Nothing extra | v1.12.2 |
 | **Reseam switches** | Three switches in Configure, Features Toggles, all off: Ignore App Versions patches versions a bundle does not list, Leave Out Failed Patches finishes a build without the patch that failed, and Previous Reseam Engine offers a retry with the engine from the last release when the engine itself fails. | Nothing extra | v1.13.0 |
 | **Reseam builds keep your signature** | With Use Custom Keystore on, your keystore signs Reseam builds; with it off, EnhanciPy's own key does. A new Reseam build then updates the last one in place, and moving between the two asks for one uninstall. | Nothing extra | v1.13.0 |
+| **Clearer patch logs** | Every patch log opens with a boxed summary of your device, the app, the patch bundle, how the build is signed and the patch settings, and shows which native-library architectures the app file held when patching started next to the Optimize Libs setting. Reseam logs now match the layout of other sources. | Nothing extra | v1.15.0 |
 
 ### Sources
 
