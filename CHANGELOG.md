@@ -1,5 +1,23 @@
 # EnhanciPy Changelog
 
+## [v1.14.0] — Sources on Forgejo sites (MadKarma)
+
+### Added
+
+- **Sources on Forgejo sites.** A source can live on a Forgejo site such as
+  git.reseam.app, not only GitHub: paste the repository link when adding a
+  source. MadKarma's patches come ready-made as a starter source. Your GitHub
+  token is never sent to another site, and files from any other site are
+  refused.
+
+### Fixed
+
+- **Patching no longer fails on the wrong patcher.** Patching could fail, or
+  the app list could stay empty (Waze, MorpheApp dev builds), when the newest
+  downloaded patcher could not load a patches file. EnhanciPy now falls back
+  to another installed patcher that can, remembers which one worked for each
+  source, and uses that one to patch.
+
 ## [v1.13.0] — Reseam sources (Anddea v5)
 
 ### Added

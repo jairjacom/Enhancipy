@@ -191,6 +191,14 @@
       "category": "patching",
       "summary": "With Use Custom Keystore on, your keystore signs Reseam builds; with it off, EnhanciPy's own key does. A new Reseam build then updates the last one in place, and moving between the two asks for one uninstall.",
       "requires": []
+    },
+    {
+      "id": "forgejo-sources",
+      "title": "Sources on Forgejo hosts (MadKarma)",
+      "since": "v1.14.0",
+      "category": "sources",
+      "summary": "A source can live on a Forgejo site such as git.reseam.app, not only GitHub. Paste the repository link when you add a source. MadKarma's patches come ready-made as a starter source. Your GitHub token is never sent to another site, and files from any other site are refused.",
+      "requires": []
     }
   ]
 }
