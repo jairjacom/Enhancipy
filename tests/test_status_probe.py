@@ -18,7 +18,6 @@ import asyncio
 import os
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -45,13 +44,7 @@ def _run_async(coro):
         loop.close()
 
 
-async def _wait_for(pilot, predicate, attempts: int = 60, delay: float = 0.05) -> bool:
-    for _ in range(attempts):
-        await pilot.pause()
-        if predicate():
-            return True
-        await asyncio.sleep(delay)
-    return False
+from ui_wait import wait_for as _wait_for
 
 
 class TestStatusProbe(unittest.TestCase):
@@ -69,9 +62,13 @@ class TestStatusProbe(unittest.TestCase):
 
     def test_screen_mounts_before_privilege_probe_and_updates_after(self):
         gate = self._gate
+        probe_returned = []
 
+        # The gate stays shut until the test opens it, so a compose() that waited
+        # on the probe could not show the menu while probe_returned is empty.
         def fake_check_privileges(*args, **kwargs):
-            gate.wait(5)
+            gate.wait(30)
+            probe_returned.append(True)
             return (True, False, "Root Mode")
 
         async def scenario():
@@ -79,15 +76,13 @@ class TestStatusProbe(unittest.TestCase):
                 patch.object(env, "check_privileges", side_effect=fake_check_privileges),
                 patch.object(env, "check_network", return_value=(True, True, "Online")),
             ):
-                t0 = time.monotonic()
                 app = EnhancifyApp()
                 async with app.run_test(size=(80, 30)) as pilot:
                     found = await _wait_for(
                         pilot, lambda: isinstance(app.screen, MainMenuScreen)
                     )
                     self.assertTrue(found, "MainMenuScreen never appeared")
-                    elapsed = time.monotonic() - t0
-                    self.assertLess(elapsed, 2.0, "compose() blocked on the privilege probe")
+                    self.assertEqual(probe_returned, [], "compose() blocked on the privilege probe")
 
                     # Still pending: gate is unset.
                     header_text = str(
@@ -141,11 +136,13 @@ class TestStatusProbe(unittest.TestCase):
     def test_install_press_returns_before_live_reprobe(self):
         gate = self._gate
         recorded_refresh_flags = []
+        reprobe_returned = []
 
         def fake_check_privileges(*args, refresh=False, **kwargs):
             recorded_refresh_flags.append(refresh)
             if refresh:
-                gate.wait(5)
+                gate.wait(30)
+                reprobe_returned.append(True)
             return (False, True, "Rish Mode")
 
         tmp_apk = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
@@ -181,10 +178,10 @@ class TestStatusProbe(unittest.TestCase):
                     await pilot.pause()
                     screen.output_apk = apk_path
 
-                    t0 = time.monotonic()
                     screen.action_install()
-                    elapsed = time.monotonic() - t0
-                    self.assertLess(elapsed, 1.0, "action_install blocked on the live re-probe")
+                    self.assertEqual(
+                        reprobe_returned, [], "action_install blocked on the live re-probe"
+                    )
 
                     found_modal = await _wait_for(
                         pilot, lambda: isinstance(app.screen, ProgressModal)

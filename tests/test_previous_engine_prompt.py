@@ -33,13 +33,7 @@ def _run_async(coro):
         loop.close()
 
 
-async def _wait_for(pilot, predicate, attempts: int = 60, delay: float = 0.05) -> bool:
-    for _ in range(attempts):
-        await pilot.pause()
-        if predicate():
-            return True
-        await asyncio.sleep(delay)
-    return False
+from ui_wait import wait_for as _wait_for
 
 
 def _cfg() -> PatchExecutionConfig:

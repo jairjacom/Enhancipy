@@ -24,6 +24,7 @@ os.environ.setdefault("ENHANCIFY_BOOT_SECONDS", "0.01")
 
 from textual.widgets import Button
 
+from src.environment import env
 from src.installer import CONFLICT_SIGNATURE_MISMATCH, CONFLICT_VERSION_DOWNGRADE, InstallResult
 from src.theme import set_current_theme
 from src.tui.app import EnhancifyApp
@@ -39,13 +40,16 @@ def _run_async(coro):
         loop.close()
 
 
-async def _wait_for(pilot, predicate, attempts: int = 60, delay: float = 0.05) -> bool:
-    for _ in range(attempts):
-        await pilot.pause()
-        if predicate():
-            return True
-        await asyncio.sleep(delay)
-    return False
+from ui_wait import wait_for as _wait_for
+
+
+def _yes_button_laid_out(app) -> bool:
+    # pilot.click aims at the widget's current region: before the first layout
+    # it is empty, the click lands at (0, 0) and Yes never fires.
+    return (
+        isinstance(app.screen, ConfirmDialog)
+        and app.screen.query_one("#btn-yes", Button).region.area > 0
+    )
 
 
 class TestDowngradeDialog(unittest.TestCase):
@@ -92,6 +96,8 @@ class TestDowngradeDialog(unittest.TestCase):
 
         async def scenario():
             with (
+                # The install worker re-probes su and rish; keep the real device out of it.
+                patch.object(env, "check_privileges", return_value=(False, True, "Rish Mode")),
                 patch.object(PatchProgressScreen, "start_patching_process", lambda self: None),
                 patch(
                     "src.tui.screens.patch_progress.app_installer.install_or_export",
@@ -117,16 +123,14 @@ class TestDowngradeDialog(unittest.TestCase):
 
                     screen.action_install()
 
-                    found_confirm = await _wait_for(
-                        pilot, lambda: isinstance(app.screen, ConfirmDialog)
-                    )
+                    found_confirm = await _wait_for(pilot, lambda: _yes_button_laid_out(app))
                     self.assertTrue(found_confirm, "ConfirmDialog never appeared")
 
                     yes_button = app.screen.query_one("#btn-yes", Button)
                     yes_label = str(yes_button.label)
                     yes_classes = set(yes_button.classes)
 
-                    await pilot.click("#btn-yes")
+                    self.assertTrue(await pilot.click("#btn-yes"), "click missed #btn-yes")
 
                     found_message = await _wait_for(
                         pilot,
@@ -174,6 +178,7 @@ class TestDowngradeDialog(unittest.TestCase):
 
         async def scenario():
             with (
+                patch.object(env, "check_privileges", return_value=(False, True, "Rish Mode")),
                 patch.object(PatchProgressScreen, "start_patching_process", lambda self: None),
                 patch(
                     "src.tui.screens.patch_progress.app_installer.install_or_export",
@@ -199,13 +204,11 @@ class TestDowngradeDialog(unittest.TestCase):
 
                     screen.action_install()
 
-                    found_confirm = await _wait_for(
-                        pilot, lambda: isinstance(app.screen, ConfirmDialog)
-                    )
+                    found_confirm = await _wait_for(pilot, lambda: _yes_button_laid_out(app))
                     self.assertTrue(found_confirm, "ConfirmDialog never appeared")
                     dialog_title = app.screen.dialog_title
 
-                    await pilot.click("#btn-yes")
+                    self.assertTrue(await pilot.click("#btn-yes"), "click missed #btn-yes")
 
                     found_message = await _wait_for(
                         pilot,
