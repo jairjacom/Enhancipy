@@ -34,9 +34,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from src import reseam, reseam_patch  # noqa: E402
 from src.reseam_runtime import ReseamRuntime, artifact_url  # noqa: E402
+from reseam_release import PIN_BRANCH_PREFIX, bump_patch, changelog_section, insert_changelog, read_version  # noqa: E402
 from stub_apk import write_stub_apk  # noqa: E402
 
 PIN_FILE = reseam.PIN_FILE
+CHANGELOG_FILE = ROOT / "CHANGELOG.md"
+INFO_FILE = ROOT / ".info"
 REGISTRY = "https://git.reseam.app/api/packages/reseam/maven"
 KOTLIN_REPOSITORY = "https://repo1.maven.org/maven2"
 ENGINE_ARTIFACTS = {"sdk": ("app.reseam", "reseam-sdk-android", "aar"), "patch_sdk": ("app.reseam", "reseam-patch-sdk", "jar")}
@@ -253,13 +256,15 @@ def plan(
         ok, summary = smoke(candidate)
         if ok:
             effective = candidate
+            if any(k.startswith(PIN_BRANCH_PREFIX) for k in known):
+                continue  # a pin PR is waiting for a human: a second one would claim the same release version
             add(Action(
-                "pr", f"chore/reseam-{found.version}", f"Pin Reseam engine {found.version}",
+                "pr", f"{PIN_BRANCH_PREFIX}{found.version}", f"Pin Reseam engine {found.version}",
                 f"Moves the pinned Reseam engine from {pin['engine']} to {found.version}; {pin['engine']} becomes "
                 "the previous engine.\n\nChecks that ran and passed (the runner cannot load the Android library, so "
                 "anything not run is marked):\n\n"
                 f"```\n{summary}\n```\n\nIt does not prove the engine runs or any patch works on a real app: test on "
-                "a device before releasing.",
+                "a device before merging. Merging does not tag or release: do that by hand.",
                 candidate,
             ))
         else:
@@ -283,18 +288,36 @@ def plan(
     return actions
 
 
-def apply(actions: List[Action], run: Callable[[List[str]], None], pin_path: Path = PIN_FILE) -> None:
-    """Open the pull requests and issues. Pull requests change only the pin file and never touch `main`."""
+def apply(
+    actions: List[Action],
+    run: Callable[[List[str]], None],
+    pin_path: Path = PIN_FILE,
+    changelog_path: Path = CHANGELOG_FILE,
+    info_path: Path = INFO_FILE,
+) -> None:
+    """Open the pull requests and issues.
+
+    A pull request is a ready-to-release change: the pin, the next patch version in `.info` and a
+    changelog section, in one commit. It never touches `main`; a human merges it, tags and releases.
+    """
     for action in actions:
         if action.kind == "issue":
             run(["gh", "issue", "create", "--title", action.title, "--body", action.body])
             continue
         pin_path.write_text(json.dumps(action.pin, indent=2) + "\n", encoding="utf-8")
+        info_text = info_path.read_text(encoding="utf-8")
+        version = bump_patch(read_version(info_text))
+        info_path.write_text(info_text.replace(read_version(info_text), version, 1), encoding="utf-8")
+        section = changelog_section(version, action.pin["engine"], action.pin["previous"]["engine"])
+        changelog_path.write_text(
+            insert_changelog(changelog_path.read_text(encoding="utf-8"), section), encoding="utf-8"
+        )
         run(["git", "checkout", "-b", action.key])
-        run(["git", "add", str(pin_path)])
+        run(["git", "add", str(pin_path), str(changelog_path), str(info_path)])
         run(["git", "commit", "-m", action.title, "-m", action.body.split("\n\n")[0]])
         run(["git", "push", "origin", action.key])
-        run(["gh", "pr", "create", "--base", "main", "--head", action.key, "--title", action.title, "--body", action.body])
+        run(["gh", "pr", "create", "--base", "main", "--head", action.key, "--title", action.title,
+             "--body", action.body])
         run(["git", "checkout", "-"])
 
 

@@ -22,7 +22,9 @@ tracker = importlib.util.module_from_spec(_spec)
 sys.modules["reseam_tracker"] = tracker
 _spec.loader.exec_module(tracker)
 
-PIN = reseam.load_pin()  # the shipped pin: engine 1.4.1
+# Always engine 1.4.1, whatever the shipped pin is: the tracker's own pull requests move the shipped pin,
+# and these tests must not break each time. Only the artifact shape is taken from it.
+PIN = {**reseam.load_pin()["previous"], "engine": "1.4.1"}
 
 
 def pom(kotlin: str) -> str:
@@ -158,18 +160,31 @@ class TestApply(unittest.TestCase):
         commands = []
         with TemporaryDirectory() as td:
             pin_file = Path(td) / "reseam_engine_pin.json"
-            tracker.apply(actions, commands.append, pin_file)
+            changelog = Path(td) / "CHANGELOG.md"
+            info = Path(td) / ".info"
+            changelog.write_text((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), encoding="utf-8")
+            info.write_text("VERSION='v1.16.0'\n", encoding="utf-8")
+            tracker.apply(actions, commands.append, pin_file, changelog, info)
             written = json.loads(pin_file.read_text()) if pin_file.exists() else None
+            self.files = (changelog.read_text(encoding="utf-8"), info.read_text(encoding="utf-8"))
         return commands, written
 
-    def test_a_pull_request_branches_commits_only_the_pin_and_targets_main(self):
+    def test_a_pull_request_is_release_ready_and_targets_main(self):
         commands, written = self.run_apply(plan(["1.5.0"]))
         self.assertEqual(written["engine"], "1.5.0")
+        changelog, info = self.files
+        self.assertEqual(info, "VERSION='v1.16.1'\n")
+        self.assertTrue(changelog.startswith("# EnhanciPy Changelog\n\n## [v1.16.1] — Reseam engine 1.5.0"))
+        self.assertIn("instead of 1.4.1", changelog)
         flat = [" ".join(c) for c in commands]
         self.assertEqual(commands[0], ["git", "checkout", "-b", "chore/reseam-1.5.0"])
-        self.assertTrue(flat[1].startswith("git add ") and flat[1].endswith("reseam_engine_pin.json"))
+        added = commands[1]
+        self.assertEqual(added[:2], ["git", "add"])
+        self.assertEqual([Path(p).name for p in added[2:]], ["reseam_engine_pin.json", "CHANGELOG.md", ".info"])
         self.assertIn("git push origin chore/reseam-1.5.0", flat)
-        self.assertTrue(any(c.startswith("gh pr create --base main --head chore/reseam-1.5.0") for c in flat))
+        pr = next(c for c in flat if c.startswith("gh pr create"))
+        self.assertTrue(pr.startswith("gh pr create --base main --head chore/reseam-1.5.0"))
+        self.assertNotIn("--label", pr)
         self.assertFalse(any(re.search(r"\bmain\b", c) and c.startswith(("git push", "git merge")) for c in flat))
         self.assertFalse(any(c.startswith(("git tag", "gh release", "gh pr merge")) for c in flat))
 
@@ -177,6 +192,12 @@ class TestApply(unittest.TestCase):
         commands, written = self.run_apply(plan(["1.5.0"], smoke=fails))
         self.assertIsNone(written)
         self.assertEqual([c[:3] for c in commands], [["gh", "issue", "create"]])
+
+
+class TestOnePinPullRequestAtATime(unittest.TestCase):
+    def test_an_open_pin_pull_request_holds_back_the_next_one(self):
+        actions = plan(["1.5.0"], known=["chore/reseam-1.4.9"])
+        self.assertEqual(actions, [])
 
 
 class TestWorkflowFile(unittest.TestCase):
