@@ -16,6 +16,7 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -154,15 +155,33 @@ def patch_stub(runtime: ReseamRuntime, work: Path, name: str, data: bytes) -> Tu
     return False, f"Stub APK: no universal patch of {name} could patch it:\n" + "\n".join(tried)
 
 
+NOT_RUN_NOTE = (
+    "Native self-test and stub APK patch: not run. This host is not Android, so it cannot load the "
+    "engine's library."
+)
+
+
+def _android_host() -> bool:
+    """True where the engine's Android library can load: Android itself (Termux), not a glibc CI runner."""
+    return bool(os.environ.get("ANDROID_ROOT")) or hasattr(sys, "getandroidapilevel")
+
+
 def smoke_test(pin: dict, bundle: Optional[Tuple[str, bytes]] = None) -> Tuple[bool, str]:
-    """Download the engine, compile our launcher, run its self-test, then patch a stub APK with ``bundle``."""
+    """Download the engine, compile our launcher and, on Android, run its self-test and patch a stub APK.
+
+    Off Android (the GitHub runner) only the download, checksum and launcher compile can run; the summary
+    says so, and a pass there is a proposal for a device test, not proof the engine runs.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         runtime = ReseamRuntime(work, pin=pin)
-        report = runtime.health()
+        native = _android_host()
+        report = runtime.health(native=native)
         lines = [report.summary()]
         if not report.ok:
             return False, "\n".join(lines)
+        if not native:
+            return True, "\n".join(lines + [NOT_RUN_NOTE])
         if bundle is None:
             return False, "\n".join(lines + ["Stub APK: not patched, no bundle could be downloaded."])
         ok, detail = patch_stub(runtime, work, *bundle)
@@ -237,10 +256,10 @@ def plan(
             add(Action(
                 "pr", f"chore/reseam-{found.version}", f"Pin Reseam engine {found.version}",
                 f"Moves the pinned Reseam engine from {pin['engine']} to {found.version}; {pin['engine']} becomes "
-                "the previous engine.\n\nSmoke test (engine download, launcher compile, native self-test, a patch of a "
-                "stub APK built at run time) passed:\n\n"
-                f"```\n{summary}\n```\n\nIt does not prove any patch works on a real app: test on a device before "
-                "releasing.",
+                "the previous engine.\n\nChecks that ran and passed (the runner cannot load the Android library, so "
+                "anything not run is marked):\n\n"
+                f"```\n{summary}\n```\n\nIt does not prove the engine runs or any patch works on a real app: test on "
+                "a device before releasing.",
                 candidate,
             ))
         else:
