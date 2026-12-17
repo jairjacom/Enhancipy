@@ -1,8 +1,9 @@
 name: Reseam tracker
 
 # Looks for new upstream Reseam engines once a day. It never merges, never pushes to
-# main, never tags and never publishes a release: it opens a pull request that changes
-# only src/reseam_engine_pin.json (from a chore/reseam-* branch), or an issue.
+# main, never tags and never publishes a release: it opens a release-ready pull request
+# (the pin, the next patch version in .info and a CHANGELOG section, from a chore/reseam-*
+# branch), or an issue. A human tests, merges, tags and releases.
 #
 # Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
 

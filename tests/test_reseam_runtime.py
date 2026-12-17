@@ -369,7 +369,8 @@ class TestRepoPinAndLauncher(unittest.TestCase):
     def test_shipped_pin_urls_point_at_the_registries_and_carry_hashes(self):
         pin = reseam.load_pin()
         urls = {k: reseam_runtime.artifact_url(a) for k, a in pin["artifacts"].items()}
-        self.assertTrue(urls["sdk"].endswith("/app/reseam/reseam-sdk-android/1.4.1/reseam-sdk-android-1.4.1.aar"))
+        v = pin["engine"]
+        self.assertTrue(urls["sdk"].endswith(f"/app/reseam/reseam-sdk-android/{v}/reseam-sdk-android-{v}.aar"))
         self.assertTrue(urls["kotlin_stdlib"].startswith("https://repo1.maven.org/maven2/org/jetbrains/kotlin/"))
         self.assertTrue(all(len(a["sha256"]) == 64 for a in pin["artifacts"].values()))
 

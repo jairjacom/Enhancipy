@@ -226,7 +226,7 @@ class TestBundleVerification(ReseamBase):
         self.assertIn("unsupported engine", text)
 
     def test_engine_newer_than_the_pin_says_update_enhancipy(self):
-        info = self.info_for(make_bundle(self.td / "b.reseam", engine="1.5.0"))
+        info = self.info_for(make_bundle(self.td / "b.reseam", engine="1.99.0"))
         with self.assertRaises(ReseamRefusal) as ctx:
             self.am.verify_reseam_bundle(info)
         self.assertIn("Update EnhanciPy", str(ctx.exception))
