@@ -359,8 +359,11 @@ class ReseamRuntime:
 
     # ----------------------------------------------------------------- health
 
-    def health(self, progress: Optional[Callable[[str], None]] = None) -> HealthReport:
-        """Java, javac, engine files and a native self-test. Never raises."""
+    def health(self, progress: Optional[Callable[[str], None]] = None, native: bool = True) -> HealthReport:
+        """Java, javac, engine files and, unless ``native`` is False, a native self-test. Never raises.
+
+        ``native=False`` is for a host that cannot load the engine's Android library (the CI tracker).
+        """
         report = HealthReport()
         engine = self.pin["engine"]
         step = "Java"
@@ -376,6 +379,8 @@ class ReseamRuntime:
             step = "Launcher"
             launcher, compiled = self.ensure_launcher(d, javac, progress)
             report.checks.append(Check(step, True, "compiled" if compiled else "ready (cached)"))
+            if not native:
+                return report
             step = "Self-test"
             if progress:
                 progress("Running the engine self-test...")

@@ -262,17 +262,71 @@ class TestSmokeTestWithoutBundle(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 pass
 
-            def health(self):
+            def health(self, native=True):
                 return Report()
 
-        original = tracker.ReseamRuntime
+        original, original_host = tracker.ReseamRuntime, tracker._android_host
         tracker.ReseamRuntime = Runtime
+        tracker._android_host = lambda: True
         try:
             ok, summary = tracker.smoke_test(PIN, None)
         finally:
-            tracker.ReseamRuntime = original
+            tracker.ReseamRuntime, tracker._android_host = original, original_host
         self.assertFalse(ok)
         self.assertIn("no bundle could be downloaded", summary)
+
+    def test_off_android_the_native_steps_are_skipped_and_the_summary_says_so(self):
+        asked = []
+
+        class Report:
+            ok = True
+
+            @staticmethod
+            def summary():
+                return "✓ Launcher: compiled"
+
+        class Runtime:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def health(self, native=True):
+                asked.append(native)
+                return Report()
+
+        original, original_host = tracker.ReseamRuntime, tracker._android_host
+        tracker.ReseamRuntime = Runtime
+        tracker._android_host = lambda: False
+        try:
+            ok, summary = tracker.smoke_test(PIN, None)
+        finally:
+            tracker.ReseamRuntime, tracker._android_host = original, original_host
+        self.assertTrue(ok)
+        self.assertEqual(asked, [False])
+        self.assertIn("not run", summary)
+
+    def test_a_download_or_compile_failure_still_fails_off_android(self):
+        class Report:
+            ok = False
+
+            @staticmethod
+            def summary():
+                return "✗ Launcher: javac failed"
+
+        class Runtime:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def health(self, native=True):
+                return Report()
+
+        original, original_host = tracker.ReseamRuntime, tracker._android_host
+        tracker.ReseamRuntime = Runtime
+        tracker._android_host = lambda: False
+        try:
+            ok, _ = tracker.smoke_test(PIN, None)
+        finally:
+            tracker.ReseamRuntime, tracker._android_host = original, original_host
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":
