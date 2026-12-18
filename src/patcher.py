@@ -179,6 +179,15 @@ def native_libs_line(apk: Path) -> str:
     return f"{abis} in input APK; Optimize Libs: {setting}"
 
 
+def strip_libs_line(patches_file: Path) -> str:
+    """Log text: whether the CLI is told to strip libs after patching (see the --striplibs arg)."""
+    if patches_file.suffix != ".mpp":
+        return "off (only applies to .mpp bundles)"
+    if not config.is_on("CLI_RIPLIB_ANTISPLIT"):
+        return "off"
+    return f"on ({env.get_arch()})"
+
+
 _BOX_WIDTH = 63
 _BOX_RULE = "╠" + "═" * _BOX_WIDTH + "╣"
 
@@ -343,6 +352,7 @@ class PatcherEngine:
                 f"Patches           : {cfg.patches_file.name}",
                 f"Source            : {cfg.source_name}",
                 f"Native libs       : {native_libs_line(cfg.input_apk_path)}",
+                f"Strip Libs After  : {strip_libs_line(cfg.patches_file)}",
             ]),
             ("JVM ARGUMENTS", list(jvm_args)),
             ("BYTECODE MODE ARGUMENTS", [" ".join(bytecode_args) if bytecode_args else "None"]),

@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 from src.config import config
-from src.patcher import native_libs_line
+from src.patcher import native_libs_line, strip_libs_line
 
 
 def _apk(path: Path, *entries: str) -> Path:
@@ -44,6 +44,20 @@ class TestNativeLibsLine(unittest.TestCase):
         bad = self.tmp / "bad.apk"
         bad.write_bytes(b"not a zip")
         self.assertEqual(native_libs_line(bad), "input APK unreadable; Optimize Libs: on")
+
+
+class TestStripLibsLine(unittest.TestCase):
+    def test_on_names_the_arch_for_mpp(self):
+        config.set("CLI_RIPLIB_ANTISPLIT", "on")
+        self.assertRegex(strip_libs_line(Path("p.mpp")), r"^on \(.+\)$")
+
+    def test_off_when_switch_off(self):
+        config.set("CLI_RIPLIB_ANTISPLIT", "off")
+        self.assertEqual(strip_libs_line(Path("p.mpp")), "off")
+
+    def test_non_mpp_is_off_even_with_switch_on(self):
+        config.set("CLI_RIPLIB_ANTISPLIT", "on")
+        self.assertEqual(strip_libs_line(Path("p.rvp")), "off (only applies to .mpp bundles)")
 
 
 if __name__ == "__main__":
