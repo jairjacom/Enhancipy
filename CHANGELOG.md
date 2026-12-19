@@ -1,5 +1,31 @@
 # EnhanciPy Changelog
 
+## [v1.16.2] — Root mounting keeps the stock app whole
+
+### Fixed
+
+- **Root mounting no longer installs a trimmed stock app.** Root mounting
+  installs the original app first when the installed version differs from
+  the one you patched, then mounts the patched app over it. With Optimize
+  Libs on, EnhanciPy used to rewrite that original before patching, so the
+  stock app that got installed had lost the other CPU architectures. In
+  Root mode, .mpp sources now always strip the unused architectures after
+  patching, as if Strip Libs After Patching were on. The original stays
+  whole and only the patched app is trimmed. You do not need to turn the
+  switch on.
+
+What changed for .mpp sources (Optimize Libs on):
+
+| Mode | Strip Libs After Patching | Before | Now |
+|---|---|---|---|
+| Root | off | Original rewritten before patching, so the stock app was trimmed | Original untouched, patched app trimmed after patching |
+| Root | on | Patched app trimmed after patching | Same |
+| Rish or no privileges | off | Original rewritten before patching | Same |
+| Rish or no privileges | on | Patched app trimmed after patching | Same |
+
+Reseam sources are unchanged. With Optimize Libs off, Root mode does not
+trim anything unless you turn Strip Libs After Patching on yourself.
+
 ## [v1.16.1] — Reseam engine 1.6.0
 
 ### Added
