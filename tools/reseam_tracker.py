@@ -3,6 +3,8 @@
 Run daily by .github/workflows/reseam-tracker.yml. It never merges, never touches
 `main`, never tags and never publishes a release: it opens a pull request that
 changes only src/reseam_engine_pin.json, or an issue when something needs a human.
+A human then merges, tags and releases; users test the new engine, and the Previous
+Reseam Engine switch in Configure is their way back to the old one.
 
     python tools/reseam_tracker.py --known known.json [--apply]
 
@@ -263,8 +265,10 @@ def plan(
                 f"Moves the pinned Reseam engine from {pin['engine']} to {found.version}; {pin['engine']} becomes "
                 "the previous engine.\n\nChecks that ran and passed (the runner cannot load the Android library, so "
                 "anything not run is marked):\n\n"
-                f"```\n{summary}\n```\n\nIt does not prove the engine runs or any patch works on a real app: test on "
-                "a device before merging. Merging does not tag or release: do that by hand.",
+                f"```\n{summary}\n```\n\nIt does not prove the engine runs or any patch works on a real app. That is "
+                "by design: no device test gates the merge. Users get the new engine with the release, and can switch "
+                "to the previous one with Previous Reseam Engine in Configure if it fails. Merging does not tag or "
+                "release: do that by hand.",
                 candidate,
             ))
         else:

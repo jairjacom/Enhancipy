@@ -96,7 +96,8 @@ class TestNewEngineInTheSameMajor(unittest.TestCase):
             self.assertEqual(art["sha256"], sha(tracker.artifact_url(art)))
         self.assertEqual(new["artifacts"]["kotlin_stdlib"]["coordinates"], PIN["artifacts"]["kotlin_stdlib"]["coordinates"])
         self.assertEqual(new["min_java"], PIN["min_java"])
-        self.assertIn("test on a device", pr.body)
+        self.assertIn("Previous Reseam Engine", pr.body)
+        self.assertNotIn("test on a device", pr.body)
 
     def test_the_newest_of_several_new_versions_is_proposed(self):
         self.assertEqual(plan(["1.4.1", "1.4.2", "1.4.3"])[0].pin["engine"], "1.4.3")
