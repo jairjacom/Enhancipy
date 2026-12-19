@@ -213,7 +213,7 @@
       "title": "Strip libs after patching",
       "since": "v1.16.0",
       "category": "patching",
-      "summary": "Optional Configure switch for .mpp sources: the patcher removes unused CPU architectures after patching instead of Optimize Libs rewriting the app first, so it works on the original file. Reseam sources ignore it.",
+      "summary": "Configure switch for .mpp sources: the patcher removes unused CPU architectures after patching instead of Optimize Libs rewriting the app first, so it works on the original file. In Root mode it is on whenever Optimize Libs is on, so the stock app that root mounting installs stays whole. Reseam sources ignore it.",
       "requires": []
     }
   ]
