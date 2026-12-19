@@ -275,6 +275,28 @@ class TestRunPatch(_Base):
         self.assertFalse([a for a in cmds[0] if a.startswith("--striplibs")])
 
     @NEED_KEYTOOL
+    def test_striplibs_passed_in_root_mode_even_when_cli_riplib_is_off(self):
+        _set_toggle("off")
+        config.set("CLI_RIPLIB_ANTISPLIT", "off")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": False}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        with mock.patch.object(env, "check_privileges", return_value=(True, False, "Root")):
+            _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertIn(f"--striplibs={env.get_arch()}", cmds[0])
+
+    @NEED_KEYTOOL
+    def test_striplibs_omitted_in_root_mode_when_optimize_libs_is_off(self):
+        _set_toggle("off")
+        config.set("CLI_RIPLIB_ANTISPLIT", "off")
+        self.addCleanup(config.set, "OPTIMIZE_LIBS", "on")
+        config.set("OPTIMIZE_LIBS", "off")
+        caps = {"cli_jar": "CLI-b.jar", "unsigned": True, "bytecode_mode": False}
+        config.cli_detection_file.write_text(json.dumps(caps))
+        with mock.patch.object(env, "check_privileges", return_value=(True, False, "Root")):
+            _, cmds, _ = self._run(self._cfg("CLI-b.jar"))
+        self.assertFalse([a for a in cmds[0] if a.startswith("--striplibs")])
+
+    @NEED_KEYTOOL
     def test_cache_without_bytecode_mode_key_is_reprobed(self):
         _set_toggle("off")
         config.cli_detection_file.write_text(json.dumps(

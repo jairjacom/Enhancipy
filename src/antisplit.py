@@ -429,16 +429,30 @@ class AntiSplitManager:
             return False
 
 
+def cli_strips_libs() -> bool:
+    """True when a .mpp source strips libs inside the patch CLI, after patching.
+
+    On when the user enabled CLI_RIPLIB_ANTISPLIT, and in Root mode whenever
+    Optimize Libs is on: the root mount installs the patched input as the stock
+    app, so an early rewrite would leave that stock without the other CPU
+    architectures. Optimize Libs off means the user wants no stripping.
+    """
+    if config.is_on("CLI_RIPLIB_ANTISPLIT"):
+        return True
+    # check_privileges, not last_privileges: it honours --root and probes when
+    # nothing has been probed yet (import can run before the first probe ends).
+    return config.is_on("OPTIMIZE_LIBS") and env.check_privileges()[0]
+
+
 def optimize_before_patching(engine: str = "") -> bool:
     """True when Optimize Libs should rewrite the APK before the patcher sees it.
 
-    With CLI_RIPLIB_ANTISPLIT on, a .mpp source strips libs inside the patch CLI
-    after patching, so the early rewrite is skipped. Reseam has no CLI and keeps
-    the early rewrite.
+    When the patch CLI strips libs after patching (see cli_strips_libs), a .mpp
+    source skips the early rewrite. Reseam has no CLI and keeps the early rewrite.
     """
     if not config.is_on("OPTIMIZE_LIBS"):
         return False
-    return engine == ENGINE_RESEAM or not config.is_on("CLI_RIPLIB_ANTISPLIT")
+    return engine == ENGINE_RESEAM or not cli_strips_libs()
 
 
 # Global antisplit manager instance

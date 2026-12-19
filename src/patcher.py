@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from src import reseam
+from src.antisplit import cli_strips_libs
 from src.assets import MORPHE_CLI_REPO, assets_mgr
 from src.config import config
 from src.environment import env
@@ -183,7 +184,7 @@ def strip_libs_line(patches_file: Path) -> str:
     """Log text: whether the CLI is told to strip libs after patching (see the --striplibs arg)."""
     if patches_file.suffix != ".mpp":
         return "off (only applies to .mpp bundles)"
-    if not config.is_on("CLI_RIPLIB_ANTISPLIT"):
+    if not cli_strips_libs():
         return "off"
     return f"on ({env.get_arch()})"
 
@@ -524,7 +525,7 @@ class PatcherEngine:
 
         # Strip libs inside the CLI after patching (the early Optimize Libs
         # rewrite is skipped for these sources, see optimize_before_patching)
-        if cfg.patches_file.suffix == ".mpp" and config.is_on("CLI_RIPLIB_ANTISPLIT"):
+        if cfg.patches_file.suffix == ".mpp" and cli_strips_libs():
             cmd.append(f"--striplibs={env.get_arch()}")
 
         # Patch options map

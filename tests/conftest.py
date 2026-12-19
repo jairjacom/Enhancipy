@@ -17,6 +17,22 @@ def reset_boot_seconds(monkeypatch):
     monkeypatch.setenv("ENHANCIFY_BOOT_SECONDS", "0.01")
 
 
+@pytest.fixture(autouse=True)
+def isolate_privilege_state():
+    """The env singleton caches its privilege probe for the whole process, so a
+    rooted test phone (or an earlier pilot test) would leak Root mode into later
+    tests. Start each test non-privileged and restore afterwards."""
+    from src.environment import env
+
+    saved = (env._cached_privileges, env._privilege_override)
+    env._cached_privileges = (False, False, "Non-privilege Mode")
+    env._privilege_override = None
+    try:
+        yield
+    finally:
+        env._cached_privileges, env._privilege_override = saved
+
+
 @pytest.fixture(autouse=True, scope="session")
 def isolate_user_config(tmp_path_factory):
     """Point the src.config singleton at a throwaway .config for the whole run.
