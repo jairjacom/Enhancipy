@@ -1,5 +1,11 @@
 # EnhanciPy Changelog
 
+## [v1.16.3] — Reseam engine 1.6.1
+
+### Added
+
+- **Newer Reseam engine.** Reseam sources now patch with engine 1.6.1 instead of 1.6.0. EnhanciPy downloads it the first time you patch after updating. If a build fails because of the engine, turn on Previous Reseam Engine in Configure to retry with the last one.
+
 ## [v1.16.2] — Root mounting keeps the stock app whole
 
 ### Fixed
