@@ -3,7 +3,8 @@ name: Reseam tracker
 # Looks for new upstream Reseam engines once a day. It never merges, never pushes to
 # main, never tags and never publishes a release: it opens a release-ready pull request
 # (the pin, the next patch version in .info and a CHANGELOG section, from a chore/reseam-*
-# branch), or an issue. A human tests, merges, tags and releases.
+# branch), or an issue. A human merges, tags and releases. No device test gates the merge:
+# users are the test, and the Previous Reseam Engine switch in Configure is the safety net.
 #
 # Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
 
