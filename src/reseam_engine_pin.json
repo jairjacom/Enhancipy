@@ -1,15 +1,15 @@
 {
-  "engine": "1.6.1",
+  "engine": "1.6.2",
   "min_java": 17,
   "artifacts": {
     "sdk": {
-      "coordinates": "app.reseam:reseam-sdk-android:1.6.1",
+      "coordinates": "app.reseam:reseam-sdk-android:1.6.2",
       "type": "aar",
       "repository": "https://git.reseam.app/api/packages/reseam/maven",
-      "sha256": "81c030f2caad8728cf40eaaca1c2aa379447ed2b930e5de0f39fe2f4e35b72ba"
+      "sha256": "deda89e6e119caaf8e5a9f3d28c76f3f414c0a1a8f9c37796beda4b7c604bfc3"
     },
     "patch_sdk": {
-      "coordinates": "app.reseam:reseam-patch-sdk:1.6.1",
+      "coordinates": "app.reseam:reseam-patch-sdk:1.6.2",
       "type": "jar",
       "repository": "https://git.reseam.app/api/packages/reseam/maven",
       "sha256": "0127b0460e9b049005b0799821d0611c413a2c74088cf016311c9a6ab21bf86e"
@@ -22,17 +22,17 @@
     }
   },
   "previous": {
-    "engine": "1.6.0",
+    "engine": "1.6.1",
     "min_java": 17,
     "artifacts": {
       "sdk": {
-        "coordinates": "app.reseam:reseam-sdk-android:1.6.0",
+        "coordinates": "app.reseam:reseam-sdk-android:1.6.1",
         "type": "aar",
         "repository": "https://git.reseam.app/api/packages/reseam/maven",
-        "sha256": "1bc3620d0d8abc8599c3887aabcb04bea257544b0d07976d7741e59745cd9094"
+        "sha256": "81c030f2caad8728cf40eaaca1c2aa379447ed2b930e5de0f39fe2f4e35b72ba"
       },
       "patch_sdk": {
-        "coordinates": "app.reseam:reseam-patch-sdk:1.6.0",
+        "coordinates": "app.reseam:reseam-patch-sdk:1.6.1",
         "type": "jar",
         "repository": "https://git.reseam.app/api/packages/reseam/maven",
         "sha256": "0127b0460e9b049005b0799821d0611c413a2c74088cf016311c9a6ab21bf86e"
