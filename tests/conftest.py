@@ -58,6 +58,19 @@ def isolate_user_config(tmp_path_factory):
         config.settings = original_settings
 
 
+@pytest.fixture(autouse=True)
+def restore_config_settings(isolate_user_config):
+    """The sandbox lasts the whole run, so undo each test's config.set(): a
+    toggle left behind would change whichever test runs next on that worker."""
+    config = isolate_user_config
+    saved = dict(config.settings)
+    try:
+        yield
+    finally:
+        config.settings = saved
+        config.save_config()
+
+
 @pytest.fixture(autouse=True, scope="session")
 def isolate_patch_storage(tmp_path_factory):
     """Saved patch selections are written on every toggle; keep them out of
