@@ -155,7 +155,8 @@ def test_boot_screen_shows_launch_hint_and_options_screen_restores(tmp_path):
         {"patchName": "Branding", "key": "name", "title": "App name", "default": None, "type": "String"},
     ]
     seeded = [dict(avail[0], value=str(gone)), dict(avail[1], value="Mine")]
-    patches_mgr.save_pkg_selection("Piko", "com.app", {"Branding"}, seeded)
+    # must be a shipped source: startup rejects unknown ones
+    patches_mgr.save_pkg_selection("Anddea", "com.app", {"Branding"}, seeded)
 
     async def _run():
         app = EnhancifyApp()
@@ -184,9 +185,9 @@ def test_boot_screen_shows_launch_hint_and_options_screen_restores(tmp_path):
             vals = {o["key"]: o["value"] for o in edit.options_list}
             assert vals == {"icon": None, "name": "Mine"}
 
-    with mock.patch.dict(config.settings, {"SOURCE": "Piko"}):
+    with mock.patch.dict(config.settings, {"SOURCE": "Anddea"}):
         _run_async(_run())
     # the stale path was also scrubbed from disk
     fresh = [dict(o, value=o["default"]) for o in avail]
-    assert patches_mgr.apply_saved_option_values("Piko", "com.app", fresh) == []
+    assert patches_mgr.apply_saved_option_values("Anddea", "com.app", fresh) == []
     assert fresh[0]["value"] is None and fresh[1]["value"] == "Mine"

@@ -142,8 +142,8 @@ class PatchScreenFamilyTests(unittest.TestCase):
 
         os.environ["ENHANCIFY_BOOT_SECONDS"] = "0.05"
         td = Path(tempfile.mkdtemp())
-        (td / "Piko").mkdir()
-        (td / "Piko" / "Patches-v1.json").write_text(json.dumps(self.META), encoding="utf-8")
+        (td / "Anddea").mkdir()  # must be a shipped source: startup rejects unknown ones
+        (td / "Anddea" / "Patches-v1.json").write_text(json.dumps(self.META), encoding="utf-8")
 
         async def _run():
             app = EnhancifyApp()
@@ -179,7 +179,7 @@ class PatchScreenFamilyTests(unittest.TestCase):
                 self.assertEqual(screen.enabled_patches, {"Remove Ads", "Disable Play Store updates"})
 
         with mock.patch.object(assets_mgr, "assets_dir", td), \
-             mock.patch.dict(config.settings, {"SOURCE": "Piko"}), \
+             mock.patch.dict(config.settings, {"SOURCE": "Anddea"}), \
              mock.patch.object(patches_mgr, "get_enabled_patches_for_pkg", return_value=set()):
             _run_async(_run())
 
