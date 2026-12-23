@@ -1,13 +1,13 @@
 """Run only the tests a change can affect.
 
     python tools/run_tests.py full                 # whole suite (release gate)
-    python tools/run_tests.py changed [BASE]       # files changed vs BASE (default origin/main)
+    python tools/run_tests.py changed [BASE]       # edits vs BASE (default origin/main), committed or not
     python tools/run_tests.py files PATH [PATH...] # explicit changed paths (used by the pre-push hook)
     python tools/run_tests.py --plan files PATH... # print the selection, run nothing
 
---green-file PATH --green-key KEY appends KEY to PATH only when the full suite
-ran and passed. The pre-push hook skips a tree whose key is already there, so a
-pass on a selected subset must never be recorded as green.
+A full-suite pass records the git tree of the tested files in
+<git dir>/tests-green. The same code is then never tested in full again, and the
+pre-push hook skips it. A pass on a selected subset is never recorded.
 
 Selection is by import graph: a test file runs if it imports a changed src
 module or anything that (transitively) imports one. A change to a path the
@@ -25,8 +25,10 @@ from __future__ import annotations
 import ast
 import functools
 import importlib.util
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -152,29 +154,36 @@ def select(paths: list[str]):
     return sorted(str(t.relative_to(ROOT)) for t in chosen)
 
 
+def _git(*args: str, **env: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True,
+        env={**os.environ, **env} if env else None,
+    ).stdout.strip()
+
+
+def worktree_tree() -> str:
+    """The tree a commit of everything on disk (ignored files aside) would have.
+    Built in a scratch index so the real one is left alone."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = str(Path(tmp) / "index")
+        _git("read-tree", "HEAD", GIT_INDEX_FILE=index)
+        _git("add", "-A", GIT_INDEX_FILE=index)
+        return _git("write-tree", GIT_INDEX_FILE=index)
+
+
+def _green_file() -> Path:
+    # The common git dir, so linked worktrees share what has passed.
+    return ROOT / _git("rev-parse", "--git-common-dir") / "tests-green"
+
+
 def _git_changed(base: str) -> list[str]:
-    out = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout
-    return out.split()
-
-
-def _pop_option(argv: list[str], name: str) -> str | None:
-    if name not in argv:
-        return None
-    i = argv.index(name)
-    value = argv[i + 1]
-    del argv[i:i + 2]
-    return value
+    return _git("diff", "--name-only", _git("merge-base", base, "HEAD"), worktree_tree()).split()
 
 
 def main(argv: list[str]) -> int:
     argv = list(argv)
     plan_only = "--plan" in argv
     argv = [a for a in argv if a != "--plan"]
-    green_file = _pop_option(argv, "--green-file")
-    green_key = _pop_option(argv, "--green-key")
     mode = argv[0] if argv else "changed"
     if mode == "full":
         sel = FULL
@@ -196,10 +205,16 @@ def main(argv: list[str]) -> int:
     if plan_only:
         print("\n".join(sel) if sel != FULL else "(all)")
         return 0
+    if sel != FULL:
+        return subprocess.call(cmd, cwd=ROOT)
+    tree, green = worktree_tree(), _green_file()
+    if green.exists() and tree in green.read_text(encoding="utf-8").splitlines():
+        print("run_tests: the full suite already passed on exactly this code, not running it again")
+        return 0
     rc = subprocess.call(cmd, cwd=ROOT)
-    if rc == 0 and sel == FULL and green_file and green_key:
-        with open(green_file, "a", encoding="utf-8") as fh:
-            fh.write(green_key + "\n")
+    if rc == 0 and worktree_tree() == tree:  # not if files changed mid-run
+        with green.open("a", encoding="utf-8") as fh:
+            fh.write(tree + "\n")
     return rc
 
 
