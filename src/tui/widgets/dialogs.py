@@ -6,6 +6,7 @@ with cybernetic styling, gradient bars/spinners, and cancel support.
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -848,6 +849,9 @@ class PatchDescriptionDialog(ModalScreen[None]):
 # Changelog dialog — asset fetch release notes (Download / Back)
 # ---------------------------------------------------------------------------
 
+# A Markdown link or image; the address may hold one level of parentheses.
+_MARKDOWN_LINK = re.compile(r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(https?://(?:[^()\s]|\([^()\s]*\))*\)")
+
 class ChangelogDialog(ModalScreen[Optional[bool]]):
     """
     Classic `| Changelog |` parity — shown before downloading assets.
@@ -873,7 +877,8 @@ class ChangelogDialog(ModalScreen[Optional[bool]]):
         self.source_name = source_name
         self.patches_label = patches_label
         self.size_bytes = size_bytes
-        self.changelog = (changelog or "").strip()
+        # Link addresses bury the text on a phone and cannot be tapped: keep the labels.
+        self.changelog = _MARKDOWN_LINK.sub(r"\1", changelog or "").strip()
         self.confirm_label = confirm_label
         self.back_label = back_label
 
