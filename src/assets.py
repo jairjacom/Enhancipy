@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -289,6 +290,7 @@ class AssetsManager:
         self.workspace_dir = workspace_dir or Path(__file__).resolve().parent.parent
         self.assets_dir = self.workspace_dir / "assets"
         self.cli_cache_dir = self.workspace_dir / "cli_cache"
+        self.usage_file = self.workspace_dir / "asset_usage.json"
         self.storage_dir = env.storage_dir
         self._ensure_dirs()
         self._patcher_version_cache: Dict[Tuple[str, int, float], str] = {}
@@ -1404,6 +1406,7 @@ class AssetsManager:
         memory = self.assets_dir / source_name / ".cli"
         memory.parent.mkdir(parents=True, exist_ok=True)
         memory.write_text(json.dumps({"cli": cli_jar.name, "patches": patches_version}), encoding="utf-8")
+        self.mark_used(source_name, cli_jar)
 
     def cli_for_source(self, source_name: str) -> Optional[Path]:
         """The CLI jar to run a non-Reseam, non-imported source's bundle with.
@@ -1541,11 +1544,108 @@ class AssetsManager:
 
     # --- Delete Assets ---
 
+    def _cleanable(self) -> List[Path]:
+        """Downloads and cached CLIs that may be deleted. Imported bundle folders stay (they
+        cannot be re-downloaded), and so does the CLI each imported .mpp source runs on."""
+        keep = {self.assets_dir / "morphe-data"}  # the Morphe CLI's own default signing key
+        for src in sources_mgr.get_all_sources():
+            src_dir = self.assets_dir / src.source
+            if not src.is_local or not any(src_dir.glob("Patches-*")):
+                continue
+            keep.add(src_dir)
+            if src.engine != reseam.ENGINE_RESEAM:
+                cli, _ = self.select_cli_for_bundle(src.patcher_version)
+                if cli:
+                    keep.add(cli)
+        return [p for d in (self.assets_dir, self.cli_cache_dir) for p in d.glob("*") if p not in keep]
+
+    @staticmethod
+    def _files(path: Path) -> List[Path]:
+        return [f for f in path.rglob("*") if f.is_file()] if path.is_dir() else [path]
+
+    def _remove(self, paths: List[Path]) -> int:
+        """Delete ``paths``; returns the bytes freed."""
+        freed = 0
+        for path in paths:
+            freed += sum(f.stat().st_size for f in self._files(path))
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+        return freed
+
+    def cleanup_size(self) -> int:
+        """Bytes delete_assets() would free."""
+        return sum(f.stat().st_size for p in self._cleanable() for f in self._files(p))
+
     def delete_assets(self) -> None:
-        """Clear the assets directory."""
-        if self.assets_dir.exists():
-            shutil.rmtree(self.assets_dir, ignore_errors=True)
-        self.assets_dir.mkdir(parents=True, exist_ok=True)
+        """Delete everything _cleanable() lists."""
+        self._remove(self._cleanable())
+
+    # --- Auto cleanup of unused downloads ---
+
+    def _read_usage(self) -> Dict[str, float]:
+        try:
+            data = json.loads(self.usage_file.read_text(encoding="utf-8"))
+            return {str(k): float(v) for k, v in data.items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def _usage_key(self, path: Path) -> str:
+        return path.relative_to(self.workspace_dir).as_posix()
+
+    def _write_usage(self, usage: Dict[str, float]) -> None:
+        try:
+            self.usage_file.write_text(json.dumps(usage, indent=2), encoding="utf-8")
+        except OSError:
+            pass  # e.g. storage full: a lost record only restarts that item's count
+
+    def mark_used(self, source_name: str, *cli_jars: Optional[Path]) -> None:
+        """Record that a source's downloads, and the CLI jars run for it, were used now. File
+        dates cannot say this: they hold the download time, which picks the newest bundle and CLI."""
+        paths = [self.assets_dir / source_name, self.cli_cache_dir / source_name, *cli_jars]
+        usage = self._read_usage()
+        now = time.time()
+        usage.update({self._usage_key(p): now for p in paths if p and p.exists()})
+        self._write_usage(usage)
+
+    @staticmethod
+    def _superseded(src_dir: Path) -> List[Path]:
+        """Bundles and patch lists of versions a newer download of the same format replaced."""
+        newest: Dict[str, Path] = {}
+        for bundle in sorted(src_dir.glob("Patches-*"), key=lambda p: p.stat().st_mtime):
+            if bundle.suffix != ".json":
+                newest[bundle.suffix] = bundle
+        if not newest:
+            return []
+        current = {b.stem.removeprefix("Patches-") for b in newest.values()}
+        return [
+            f
+            for prefix in ("Patches-", "Apps-")
+            for f in src_dir.glob(f"{prefix}*")
+            if f.stem.removeprefix(prefix) not in current
+        ]
+
+    def delete_unused(self, days: int) -> int:
+        """Delete downloads not used for ``days`` days; returns the bytes freed. An item with
+        no record yet starts counting now, so turning this on never deletes at once."""
+        now = time.time()
+        old = self._read_usage()
+        usage: Dict[str, float] = {}
+        stale: List[Path] = []
+        for path in self._cleanable():
+            key = self._usage_key(path)
+            # A download newer than the record counts as a use.
+            written = max((f.stat().st_mtime for f in self._files(path)), default=0.0)
+            last = max(old.get(key, now), written)
+            if now - last > days * 86400:
+                stale.append(path)
+            else:
+                usage[key] = last
+                if path.is_dir() and path.parent == self.assets_dir:
+                    stale += [f for f in self._superseded(path) if now - f.stat().st_mtime > days * 86400]
+        self._write_usage(usage)
+        return self._remove(stale)
 
 
 # Global assets manager instance

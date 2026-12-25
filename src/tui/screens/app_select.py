@@ -270,10 +270,16 @@ class AppSelectScreen(BaseScreen):
     def _continue_after_download(self, rel: AssetReleaseInfo) -> None:
         """Phase 3: parse patches list (API or CLI) with gradient spinner."""
         if rel.engine == ENGINE_RESEAM:
+            assets_mgr.mark_used(rel.source_name)
             modal = ProgressModal("Reading Patches", f"Reading {rel.source_name}'s patch bundle...")
             self.app.push_screen(modal)
             self.run_reseam_worker(modal, rel)
             return
+        assets_mgr.mark_used(
+            rel.source_name,
+            assets_mgr.assets_dir / f"CLI-{rel.cli_version}.jar",
+            assets_mgr.cli_for_source(rel.source_name),
+        )
         active_source = self.active_source
         parse_modal = ParseProgressModal(active_source, from_cli=True)
         self.app.push_screen(parse_modal)

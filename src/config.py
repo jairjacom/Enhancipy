@@ -32,6 +32,7 @@ DEFAULT_CONFIG: Dict[str, str] = {
     "LEAVE_OUT_FAILED_PATCHES": "off",
     "PREVIOUS_RESEAM_ENGINE": "off",
     "AUTO_UPDATE": "on",
+    "AUTO_CLEANUP_DAYS": "off",
 }
 
 
