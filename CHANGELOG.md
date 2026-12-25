@@ -1,5 +1,11 @@
 # EnhanciPy Changelog
 
+## [v1.17.2] — Complete patch log
+
+### Fixed
+
+- **The live patch log shows all of its text again.** Parts written in brackets were hidden while patching.
+
 ## [v1.17.1] — Readable patch notes
 
 ### Fixed
