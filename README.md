@@ -60,6 +60,7 @@ you allow it, installs the result. You never leave Termux.
 | **10 themes** | From Cybernetic Green to Tokyo Night and OLED Midnight, with readable text and thin scrollbars in every one. Dialogs and lists fit small screens. | Nothing extra | v1.5.0 |
 | **Automatic updates** | EnhanciPy checks for a newer version on every start and installs it. Turn it off in Configure, Features, Auto Update. | Nothing extra | v1.3.0 |
 | **Choose how to start** | Rooted phone, but patching an app that needs no mounting? Start with `python main.py --no-root` to skip root, or `--no-privilege` to patch only. `--root` and `--rish` force those modes, and `--help` lists them all. The start screen reminds you. | Nothing extra | v1.12.0 |
+| **Storage cleanup** | The storage cleaner removes downloaded tools and patches and shows how much space you get back, keeping imported patch files. Auto Cleanup in Configure can do it for you at startup, removing only what you have not used for 3, 7, 14 or 30 days. | Nothing extra | v1.17.0 |
 <!-- FEATURES:END -->
 
 ## Requirements and permissions
