@@ -1,5 +1,12 @@
 # EnhanciPy Changelog
 
+## [v1.17.1] — Readable patch notes
+
+### Fixed
+
+- **The patch notes popup shows all of the text again.** Some parts, mostly the short labels in brackets, were invisible. The same fix covers patch descriptions and option help.
+- **Patch notes are easier to read.** Long web addresses are now hidden and only their labels are shown.
+
 ## [v1.17.0] — Storage cleanup
 
 ### Added
