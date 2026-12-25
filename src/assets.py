@@ -1541,11 +1541,37 @@ class AssetsManager:
 
     # --- Delete Assets ---
 
+    def _cleanable(self) -> List[Path]:
+        """Downloads and cached CLIs that may be deleted. Imported bundle folders stay (they
+        cannot be re-downloaded), and so does the CLI each imported .mpp source runs on."""
+        keep = set()
+        for src in sources_mgr.get_all_sources():
+            src_dir = self.assets_dir / src.source
+            if not src.is_local or not any(src_dir.glob("Patches-*")):
+                continue
+            keep.add(src_dir)
+            if src.engine != reseam.ENGINE_RESEAM:
+                cli, _ = self.select_cli_for_bundle(src.patcher_version)
+                if cli:
+                    keep.add(cli)
+        return [p for d in (self.assets_dir, self.cli_cache_dir) for p in d.glob("*") if p not in keep]
+
+    def cleanup_size(self) -> int:
+        """Bytes delete_assets() would free."""
+        return sum(
+            f.stat().st_size
+            for p in self._cleanable()
+            for f in (p.rglob("*") if p.is_dir() else (p,))
+            if f.is_file()
+        )
+
     def delete_assets(self) -> None:
-        """Clear the assets directory."""
-        if self.assets_dir.exists():
-            shutil.rmtree(self.assets_dir, ignore_errors=True)
-        self.assets_dir.mkdir(parents=True, exist_ok=True)
+        """Delete everything _cleanable() lists."""
+        for path in self._cleanable():
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
 
 
 # Global assets manager instance

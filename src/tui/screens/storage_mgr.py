@@ -9,10 +9,12 @@ from textual.containers import Vertical
 from textual.widgets import Button, Label
 
 from src.assets import assets_mgr
+from src.environment import env
 from src.features import storage_ops
 from src.tui.screens.base import BaseScreen
 from src.tui.widgets.button_bar import ButtonBar
 from src.tui.widgets.dialogs import ConfirmDialog, MessageDialog
+from src.utils import format_size
 
 
 class StorageManagerScreen(BaseScreen):
@@ -65,19 +67,34 @@ class StorageManagerScreen(BaseScreen):
                 count = storage_ops.delete_workspace_apps()
                 self.app.push_screen(MessageDialog("Cleaned", f"Deleted {count} apps from workspace apps/ directory."))
 
+        message = "Delete all stock/downloaded APKs in the workspace?"
+        if env.check_privileges()[0]:
+            message += "\n\nMounted apps keep working, but you'll need to download and patch again to remount them."
         self.app.push_screen(
-            ConfirmDialog("Confirm Deletion", "Delete all stock/downloaded APKs in the workspace?", yes_label="Delete", no_label="Cancel"),
+            ConfirmDialog("Confirm Deletion", message, yes_label="Delete", no_label="Cancel"),
             handle_confirm,
         )
 
     def confirm_delete_assets(self) -> None:
+        size = assets_mgr.cleanup_size()
+        if not size:
+            self.app.push_screen(MessageDialog("Nothing to Delete", "No downloaded CLI jars or patches to remove."))
+            return
+        freed = format_size(size)
+
         def handle_confirm(yes: bool) -> None:
             if yes:
                 assets_mgr.delete_assets()
-                self.app.push_screen(MessageDialog("Cleaned", "All downloaded CLI jars and Patches bundles deleted."))
+                self.app.push_screen(MessageDialog("Cleaned", f"Freed {freed}."))
 
         self.app.push_screen(
-            ConfirmDialog("Confirm Deletion", "Delete all CLI binaries and patches bundles in assets/?", yes_label="Delete", no_label="Cancel"),
+            ConfirmDialog(
+                "Confirm Deletion",
+                f"Delete downloaded CLI jars, patches and the CLI cache? This frees {freed}.\n\n"
+                "Imported patch files, and the CLI they need, are kept.",
+                yes_label="Delete",
+                no_label="Cancel",
+            ),
             handle_confirm,
         )
 
