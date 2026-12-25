@@ -4,15 +4,13 @@ Builds Java JVM flags, GC arguments, CLI arguments, streams live logs,
 and writes comprehensive patch logs to $STORAGE/patch_log.txt.
 """
 
-import os
 import re
 import shutil
 import struct
 import subprocess
 import tempfile
-import time
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -270,7 +268,7 @@ class PatcherEngine:
         if avail_mb < MIN_HEAP_MB:
             gc_mode = "SerialGC (Low Memory Fallback)"
             jvm_args = [
-                f"-Xms128m",
+                "-Xms128m",
                 f"-Xmx{heap_mb}m",
                 "-XX:+UseSerialGC",
                 "-XX:+OptimizeStringConcat",
@@ -281,7 +279,7 @@ class PatcherEngine:
         if config.is_on("USE_PARALLEL_GC"):
             gc_mode = "ParallelGC (Enabled)"
             jvm_args = [
-                f"-Xms256m",
+                "-Xms256m",
                 f"-Xmx{heap_mb}m",
                 "-XX:+UseParallelGC",
                 "-XX:ParallelGCThreads=4",
@@ -292,7 +290,7 @@ class PatcherEngine:
         # Default G1GC
         gc_mode = "G1GC (Default)"
         jvm_args = [
-            f"-Xms256m",
+            "-Xms256m",
             f"-Xmx{heap_mb}m",
             "-XX:+UseG1GC",
             "-XX:+OptimizeStringConcat",

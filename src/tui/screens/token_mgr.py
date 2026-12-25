@@ -7,10 +7,9 @@ from 60/hr to 5,000/hr.
 from typing import Optional
 
 import requests
-from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
-from textual.widgets import Button, Label, Static
+from textual.containers import Vertical
+from textual.widgets import Button, Label
 
 from src.tui.widgets.pan_scroll import PanScroll
 from src.config import config

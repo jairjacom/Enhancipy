@@ -5,7 +5,7 @@ and initiate the app patching flow.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from rich.text import Text
 from textual import work

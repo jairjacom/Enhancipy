@@ -9,7 +9,7 @@ from typing import Optional
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
 from src.features import keystore_mgr

@@ -11,7 +11,6 @@ import asyncio
 import os
 import signal
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch

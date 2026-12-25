@@ -7,7 +7,7 @@ import datetime
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -15,7 +15,6 @@ from urllib.parse import urlsplit
 import requests
 
 from src.config import DEFAULT_CONFIG, config
-from src.environment import env
 from src.reseam import BUNDLE_EXT, ENGINE_RESEAM
 
 

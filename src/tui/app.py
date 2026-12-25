@@ -6,7 +6,7 @@ Main TUI application class tying all screens, themes, and global events together
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from textual.app import App, ComposeResult
+from textual.app import App
 from textual.binding import Binding
 from textual.scrollbar import ScrollBar
 from textual.screen import Screen

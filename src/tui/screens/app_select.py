@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Input, Label, ListItem, ListView
 
 from src.antisplit import antisplit_mgr, optimize_before_patching

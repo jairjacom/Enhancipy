@@ -1,0 +1,31 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Local guardrail: the repo has no CI, so tests gate a push.
+# - tag pushes and branch deletes run nothing (the tagged commit was gated when its branch was pushed)
+# - a tree that already passed the full suite is not re-run (tools/run_tests.py records it)
+# - otherwise tools/run_tests.py runs only the tests the changed files can affect
+cd "$(git rev-parse --show-toplevel)" || exit 1
+zero=0000000000000000000000000000000000000000
+green="$(git rev-parse --git-common-dir)/tests-green"
+touch "$green"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  case "$local_ref" in refs/tags/*) continue ;; esac
+  base="$remote_sha"
+  if [ "$base" = "$zero" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    base="$(git merge-base origin/main "$local_sha" 2>/dev/null)" || base=""
+  fi
+  tree="$(git rev-parse "$local_sha^{tree}")"
+  if grep -qxF "$tree" "$green"; then
+    echo "pre-push: the full suite already passed on this code, skipping tests"
+    continue
+  fi
+  if [ -z "$base" ]; then
+    args=(full)
+  else
+    mapfile -t files < <(git diff --name-only "$base" "$local_sha")
+    args=(files "${files[@]}")
+  fi
+  python tools/run_tests.py "${args[@]}" \
+    || { echo "pre-push: tests failed, push blocked" >&2; exit 1; }
+done
+exit 0

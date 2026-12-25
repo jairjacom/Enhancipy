@@ -14,10 +14,16 @@ rt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rt)
 
 
-def test_release_and_unplaceable_paths_run_everything():
-    for path in (".info", "CHANGELOG.md", "docs/features.json", "tests/conftest.py",
-                 "tools/run_tests.py", "src/does_not_exist.py", "mystery.bin"):
+def test_unplaceable_paths_run_everything():
+    for path in ("tests/conftest.py", "tools/run_tests.py", "src/does_not_exist.py", "mystery.bin"):
         assert rt.select([path]) == rt.FULL, path
+
+
+def test_release_change_runs_the_tests_that_read_it_not_everything():
+    picked = rt.select([".info", "CHANGELOG.md", "docs/features.json", "README.md", ".gitignore"])
+    for reader in ("test_version_sync", "test_readme_sync", "test_reseam_tracker"):
+        assert f"tests/{reader}.py" in picked
+    assert "tests/test_rish_script.py" not in picked
 
 
 def test_src_change_selects_importers_not_unrelated_tests():

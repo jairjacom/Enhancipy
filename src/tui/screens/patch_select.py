@@ -12,9 +12,9 @@ from rich.markup import escape
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.message import Message
-from textual.widgets import Button, Checkbox, Input, Label, ListItem, ListView, Static
+from textual.widgets import Button, Input, Label, ListItem, ListView
 from src.tui.widgets.pan_scroll import PanScroll
 
 from src.assets import assets_mgr

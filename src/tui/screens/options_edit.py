@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
 from src.config import config
@@ -17,7 +17,7 @@ from src.theme import palette
 from src.reseam import ENGINE_RESEAM
 from src.patches import patches_mgr
 from src.tui.screens.base import BaseScreen
-from src.tui.widgets.dialogs import ChecklistDialog, ConfirmDialog, InputDialog, MessageDialog, SelectDialog
+from src.tui.widgets.dialogs import ChecklistDialog, InputDialog, MessageDialog, SelectDialog
 from src.tui.widgets.button_bar import ButtonBar
 
 
@@ -163,7 +163,6 @@ class OptionsEditScreen(BaseScreen):
             title = opt["title"]
             pn = opt.get("patchLabel", opt["patchName"])
             val = opt["value"]
-            opt_type = opt["type"]
 
             txt = Text()
             txt.append("⚙️ ", style=f"bold {pal['accent_2']}")

@@ -4,7 +4,6 @@ Displays hardware and Android OS specs along with EnhanciPy GitHub release chang
 """
 
 from pathlib import Path
-from typing import Optional
 
 import requests
 from textual import work

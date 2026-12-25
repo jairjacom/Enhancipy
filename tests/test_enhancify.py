@@ -2,7 +2,6 @@
 Unit & Integration Test Suite for Enhancify Python Core and TUI
 """
 
-import os
 import shutil
 import tempfile
 import unittest

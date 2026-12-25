@@ -10,12 +10,11 @@ import re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, LoadingIndicator, SelectionList, Static
+from textual.widgets import Button, Input, Label, LoadingIndicator, SelectionList
 from src.tui.widgets.button_bar import ButtonBar
 
 from src.tui.widgets.gradient import GradientProgressBar, GradientSpinner

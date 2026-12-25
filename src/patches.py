@@ -114,10 +114,8 @@ class PatchesManager:
         """Get all available options for enabled patches with saved values populated."""
         saved = self.load_saved_patches(source_name, multi_sources)
         saved_options_map: Dict[Tuple[str, str], Any] = {}
-        saved_entry = None
         for entry in saved:
             if entry.get("pkgName") == pkg_name:
-                saved_entry = entry
                 for opt in entry.get("options", []):
                     k = opt.get("key")
                     pn = opt.get("patchName")

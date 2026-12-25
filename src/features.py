@@ -6,11 +6,8 @@ and Specifications/Changelog.
 """
 
 import json
-import os
 import re
 import shutil
-import subprocess
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -21,7 +18,7 @@ from src.config import config
 from src.environment import env
 import threading
 
-from src.utils import DownloadResult, download_file, download_file_ex, format_size, run_command
+from src.utils import DownloadResult, download_file_ex, run_command
 
 
 USER_AGENT_GITHUB = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/142.0.0.0"
