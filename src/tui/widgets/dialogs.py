@@ -174,7 +174,7 @@ class InputDialog(ModalScreen[Optional[str]]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog-box"):
             yield Label(self.dialog_title, classes="dialog-title")
-            yield Label(self.prompt, classes="dialog-message")
+            yield Label(self.prompt, classes="dialog-message", markup=False)
             yield Input(
                 value=self.initial_value,
                 placeholder=self.placeholder,
@@ -830,7 +830,9 @@ class PatchDescriptionDialog(ModalScreen[None]):
             yield Label("| Patch Details |", classes="dialog-title")
             yield Label(f"[{name_style}]{self.patch_name}[/]{badge}", id="patch-dialog-name")
             with VerticalScroll(id="patch-desc-scroll", classes="dialog-scroll desc-scroll"):
-                yield Label(self.description, classes="dialog-message desc-text")
+                # Text from patch bundles and release notes is never markup:
+                # Textual would drop "[label]" link text as a style tag.
+                yield Label(self.description, classes="dialog-message desc-text", markup=False)
             with ButtonBar(classes="dialog-buttons"):
                 yield Button("Confirm", id="btn-confirm", classes="btn-primary")
 
@@ -887,11 +889,12 @@ class ChangelogDialog(ModalScreen[Optional[bool]]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog-box changelog-dialog"):
             yield Label("| Changelog |", classes="dialog-title")
-            yield Label(self._meta_text(), classes="dialog-message changelog-meta")
+            yield Label(self._meta_text(), classes="dialog-message changelog-meta", markup=False)
             with VerticalScroll(id="changelog-scroll", classes="dialog-scroll desc-scroll"):
                 yield Label(
                     self.changelog if self.changelog else "No changelog provided for this release.",
                     classes="dialog-message desc-text",
+                    markup=False,
                 )
             with ButtonBar(classes="dialog-buttons"):
                 yield Button(self.confirm_label, id="btn-download", classes="btn-primary")
@@ -1062,7 +1065,7 @@ class SelectDialog(ModalScreen[Optional[str]]):
         with Vertical(classes="dialog-box small-dialog"):
             yield Label(self.dialog_title, classes="dialog-title")
             if self.prompt:
-                yield Label(self.prompt, classes="dialog-message")
+                yield Label(self.prompt, classes="dialog-message", markup=False)
             with VerticalScroll(classes="dialog-scroll select-scroll"):
                 with ButtonBar(classes="modules-list"):
                     for i, (label, value) in enumerate(self.choices):
@@ -1133,7 +1136,7 @@ class ChecklistDialog(ModalScreen[Optional[List[str]]]):
         with Vertical(classes="dialog-box small-dialog"):
             yield Label(self.dialog_title, classes="dialog-title")
             if self.prompt:
-                yield Label(self.prompt, classes="dialog-message")
+                yield Label(self.prompt, classes="dialog-message", markup=False)
             yield Label(
                 self._count_text(sum(1 for i in self.items if i in self.selected_set)),
                 id="checklist-count",
