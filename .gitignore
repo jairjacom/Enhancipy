@@ -8,6 +8,7 @@ apps/
 apps_meta/
 bin/
 cli_cache/
+asset_usage.json
 storage/
 reseam_engine_key.p12
 reseam_runtime/

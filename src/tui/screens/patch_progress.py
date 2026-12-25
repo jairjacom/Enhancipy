@@ -125,6 +125,8 @@ class PatchProgressScreen(BaseScreen):
 
         latest_patch_bin = max(patch_bins, key=lambda p: p.stat().st_mtime)
         latest_cli_jar = None if want_reseam else cli_jar
+        # Also reached without a release fetch (imported APK after a failed one).
+        assets_mgr.mark_used(source_name, latest_cli_jar)
 
         cfg = PatchExecutionConfig(
             source_name=source_name,

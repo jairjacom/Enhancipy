@@ -1,7 +1,7 @@
 """
 Enhancify Configure Screen
 Opening Configure shows category buttons — Appearance & Themes,
-Configuration Modules, Features Toggles, Rish Installer Flags.
+Configuration Modules, Features Toggles, Rish Installer Flags, Auto Cleanup.
 Pressing a category opens a small centred dialog with its options.
 Feature / Optimization and Rish Installer flag options are animated custom
 switches with a Save button (changes apply only on Save).
@@ -23,6 +23,7 @@ from src.tui.widgets.dialogs import (
     InputDialog,
     MessageDialog,
     ProgressModal,
+    SelectDialog,
     ToggleSwitchDialog,
 )
 from src.tui.widgets.button_bar import ButtonBar
@@ -44,6 +45,9 @@ TOGGLE_KEYS = [
     ("LEAVE_OUT_FAILED_PATCHES", "Leave Out Failed Patches (Reseam)", "Skip a failed patch and finish the build. Patches that depend on it may not run, so the app can lack features you chose"),
     ("PREVIOUS_RESEAM_ENGINE", "Previous Reseam Engine", "Off: always use the newest engine. On: if the engine fails to start or crashes, EnhanciPy warns you and offers to retry with the previous engine from the last release"),
 ]
+
+CLEANUP_CHOICES = [("Off", "off"), *((f"Unused for {d} days", str(d)) for d in (3, 7, 14, 30))]
+
 
 RISH_FLAGS = [
     ("SKIP_VERIFICATION", "Skip Signature Verification", "Pass --skip-verification to Rish installer"),
@@ -74,6 +78,7 @@ class SettingsScreen(BaseScreen):
             with ButtonBar():
                 yield Button("⚡ Features Toggles", id="cat-features")
                 yield Button("🛡️ Rish Installer Flags", id="cat-rish")
+                yield Button("🧹 Auto Cleanup", id="cat-cleanup")
 
             # Live summary of current toggle states (updates after Save)
             yield Label("📊 Current State", classes="card-title")
@@ -90,9 +95,11 @@ class SettingsScreen(BaseScreen):
         try:
             feat_on = sum(1 for key, _t, _d in TOGGLE_KEYS if config.is_on(key))
             flag_on = sum(1 for key, _t, _d in RISH_FLAGS if config.is_on(key))
+            cleanup = {v: k for k, v in CLEANUP_CHOICES}.get(config.get("AUTO_CLEANUP_DAYS"), "Off")
             self.query_one("#state-summary", Label).update(
                 f"Feature & Optimization: [bold $enh-accent]{feat_on}[/] ON / {len(TOGGLE_KEYS)}  ·  "
-                f"Rish Flags: [bold $enh-accent]{flag_on}[/] ON / {len(RISH_FLAGS)}"
+                f"Rish Flags: [bold $enh-accent]{flag_on}[/] ON / {len(RISH_FLAGS)}  ·  "
+                f"Auto Cleanup: [bold $enh-accent]{cleanup}[/]"
             )
         except Exception:
             pass
@@ -157,6 +164,21 @@ class SettingsScreen(BaseScreen):
             initial=initial,
         )
         self.app.push_screen(dlg, self._on_rish_result)
+
+    def open_cleanup_dialog(self) -> None:
+        dlg = SelectDialog(
+            title="🧹 Auto Cleanup",
+            prompt="At startup, delete downloaded CLI jars and patches you have not used for this long. "
+            "Imported patch files and downloaded apps are kept.",
+            choices=CLEANUP_CHOICES,
+            current_value=config.get("AUTO_CLEANUP_DAYS"),
+        )
+        self.app.push_screen(dlg, self._on_cleanup_result)
+
+    def _on_cleanup_result(self, result: Optional[str]) -> None:
+        if result:
+            config.set("AUTO_CLEANUP_DAYS", result)
+            self.refresh_summary()
 
     # ------------------------------------------------------------ save apply
 
@@ -232,6 +254,8 @@ class SettingsScreen(BaseScreen):
             self.open_features_dialog()
         elif btn_id == "cat-rish":
             self.open_rish_dialog()
+        elif btn_id == "cat-cleanup":
+            self.open_cleanup_dialog()
         elif btn_id == "btn-back":
             self.action_back()
 

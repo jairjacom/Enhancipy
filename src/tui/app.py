@@ -11,11 +11,13 @@ from textual.binding import Binding
 from textual.scrollbar import ScrollBar
 from textual.screen import Screen
 
+from src.assets import assets_mgr
 from src.config import config
 from src.environment import env
 from src.sources import sources_mgr
 from src.hangdump import default_paths, install_state_dump
 from src.theme import THEME_MAP, css_variables, get_current_theme, palette
+from src.utils import format_size
 from src.tui.scrollbar import LineScrollBarRender
 from src.tui.screens.app_select import AppSelectScreen
 from src.tui.screens.boot_screen import BootScreen
@@ -143,6 +145,9 @@ class EnhancifyApp(App):
         """Apply active theme and start with the 'Enhancify Rebranded' boot screen."""
         cur_theme = get_current_theme()
         self.apply_theme(cur_theme.id)
+        # Before any screen can start a download, so nothing is removed from under it.
+        days = config.get("AUTO_CLEANUP_DAYS")
+        self._cleaned_bytes = assets_mgr.delete_unused(int(days)) if days.isdigit() else 0
         self.push_screen("boot_screen")
         install_state_dump(self, lambda: default_paths(env.storage_dir)[0])
 
@@ -155,6 +160,9 @@ class EnhancifyApp(App):
         except Exception:
             pass
         self.push_screen("main_menu_screen")
+        if self._cleaned_bytes:
+            self.notify(f"Cleaned up {format_size(self._cleaned_bytes)} of unused downloads.")
+            self._cleaned_bytes = 0
 
     def open_patch_selection(self) -> None:
         """Next step after the app file is ready: choose patches.
