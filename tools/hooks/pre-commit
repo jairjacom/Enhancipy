@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# main only moves by pulling a squash-merged pull request.
+# Enable the tracked hooks in a clone: git config core.hooksPath tools/hooks
+if [ "$(git symbolic-ref --quiet --short HEAD)" = main ]; then
+  echo "pre-commit: refusing to commit on main; switch to a fix/, feat/ or chore/ branch" >&2
+  exit 1
+fi

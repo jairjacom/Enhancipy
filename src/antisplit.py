@@ -10,12 +10,11 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional
 
 from src.config import config
 from src.deps import DependencyBootstrap
@@ -166,7 +165,6 @@ class AntiSplitManager:
             return None
 
         ext = file_path.suffix.lstrip(".").lower()
-        arch = env.get_arch()
 
         if ext == "apk":
             if self.aapt2_bin.exists():

@@ -3,12 +3,10 @@ Enhancify Root Unmount Screen
 Allows unmounting active Magisk / KernelSU / APatch bind mounts for patched apps.
 """
 
-import subprocess
-from typing import List
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
 from src.environment import env

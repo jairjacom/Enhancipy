@@ -4,7 +4,7 @@ Touch and keyboard friendly file browser for importing APKs, bundles, and JSON f
 """
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
 
 from rich.text import Text
 from textual.app import ComposeResult

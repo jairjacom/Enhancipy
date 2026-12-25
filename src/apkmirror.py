@@ -23,7 +23,7 @@ from src.environment import env
 import threading
 import time
 
-from src.utils import DownloadResult, download_file, download_file_ex
+from src.utils import DownloadResult, download_file_ex
 
 
 USER_AGENT = "APKUpdater-3.0.3"

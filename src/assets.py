@@ -5,10 +5,8 @@ Patches JSON parsing (via API or CLI list-patches/list-versions), and CLI cachin
 """
 
 import json
-import os
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 import zipfile
@@ -32,10 +30,8 @@ from src.sources import (
 from src import reseam
 from src.utils import (
     DownloadResult,
-    download_file,
     download_file_ex,
     download_files_parallel,
-    format_size,
     run_command,
 )
 import threading

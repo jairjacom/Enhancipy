@@ -239,7 +239,7 @@ class TestPatchLongPressAndMerge(unittest.TestCase):
         from src.tui.screens.main_menu import MainMenuScreen
         from src.tui.screens.patch_select import PatchSelectScreen
         from src.tui.widgets.dialogs import PatchDescriptionDialog
-        from textual.widgets import Button, Label, ListView
+        from textual.widgets import ListView
 
         os.environ["ENHANCIFY_BOOT_SECONDS"] = "0.05"
 
@@ -617,7 +617,7 @@ class TestParallelAria2cDownload(unittest.TestCase):
     """Feature 8: aria2c downloads CLI + Patches at the same time."""
 
     def test_download_files_parallel_both_ok(self):
-        with FakeAria2cGuard(size=100) as fake:
+        with FakeAria2cGuard(size=100):
             self.assertIsNotNone(shutil.which("aria2c"))
             tmp = Path(tempfile.mkdtemp())
             jobs = [

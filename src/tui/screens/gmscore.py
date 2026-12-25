@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
 from src.tui.widgets.pan_scroll import PanScroll

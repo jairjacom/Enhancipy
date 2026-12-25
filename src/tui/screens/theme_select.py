@@ -5,7 +5,7 @@ Allows users to browse and switch between 8 handcrafted color themes with live p
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Button, Label, ListItem, ListView
 
 from src.tui.screens.base import BaseScreen

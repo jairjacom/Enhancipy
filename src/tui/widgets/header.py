@@ -5,9 +5,9 @@ Displays branding, system mode badge, network status, architecture, and current 
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widget import Widget
-from textual.widgets import Label, Static
+from textual.widgets import Label
 from src.tui.widgets.button_bar import ButtonBar
 
 from src.config import config

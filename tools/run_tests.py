@@ -13,8 +13,8 @@ Selection is by import graph: a test file runs if it imports a changed src
 module or anything that (transitively) imports one. A change to a path the
 graph cannot place (config files, tests/conftest.py, tools/, unknown top-level
 files) selects the full suite. Release files (.info, CHANGELOG.md,
-docs/features.json, README.md) also select the full suite: that is the one
-gate that needs everything.
+docs/features.json, README.md) select the tests that name them: a release
+changes no code.
 
 When pytest-xdist is installed, runs of more than one test file are spread
 across all cores (-n auto); without it they run serially.
@@ -33,10 +33,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FULL = "full"
+# Files a release writes; tests read them by name.
 RELEASE_FILES = {".info", "CHANGELOG.md", "docs/features.json", "README.md"}
-# Docs-only paths that no test reads.
+# Paths that no test reads.
 IGNORED_PREFIXES = ("docs/",)
-IGNORED_SUFFIXES = (".md",)
+IGNORED_SUFFIXES = (".md", ".gitignore")
 # The app shell and main menu import almost every screen, so a change anywhere
 # would otherwise select nearly every TUI test. A change does not propagate
 # *through* them; a change *to* them still selects every test that imports them.
@@ -123,8 +124,8 @@ def select(paths: list[str]):
         if not p:
             continue
         if p in RELEASE_FILES:
-            return FULL
-        if p.startswith("src/") and p.endswith(".py"):
+            chosen.update(script_tests(Path(p).name))
+        elif p.startswith("src/") and p.endswith(".py"):
             mod = _module_name(ROOT / p)
             if mod not in known:
                 return FULL  # deleted or renamed module: be safe

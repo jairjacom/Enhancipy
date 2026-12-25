@@ -20,9 +20,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from typing import List, Optional
+from typing import List
 
-from textual.app import ComposeResult
 from textual.containers import Container
 from textual.widgets import Button
 

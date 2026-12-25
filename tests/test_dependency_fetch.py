@@ -6,7 +6,6 @@ Uses mocked GitHub API + download so tests run offline and stay deterministic.
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
 import tempfile
 import unittest
@@ -178,7 +177,6 @@ class TestGmsCoreManager(unittest.TestCase):
         self.assertTrue(info2["is_downloaded"])
 
     def test_download_writes_and_cleans_old_provider_apks(self):
-        provider = GMSCORE_PROVIDERS[0]
         old = self.mgr.storage_dir / "Wst_Xda-old.apk"
         other = self.mgr.storage_dir / "Rex-keep.apk"
         old.write_bytes(b"old")
@@ -298,7 +296,6 @@ class TestTuiScreens(unittest.TestCase):
     def test_main_menu_button_and_binding(self):
         from src.tui.screens.main_menu import MainMenuScreen
 
-        binding_actions = {b.action if hasattr(b, "action") else b[1] for b in MainMenuScreen.BINDINGS}
         # BINDINGS is list of tuples (key, action, description)
         actions = {b[1] for b in MainMenuScreen.BINDINGS}
         self.assertIn("fetch_dependency", actions)
