@@ -1,5 +1,17 @@
 # EnhanciPy Changelog
 
+## [v1.17.0] — Storage cleanup
+
+### Added
+
+- **Auto Cleanup.** In Configure you can now have EnhanciPy remove downloaded tools and patches you have not used for 3, 7, 14 or 30 days. It runs when the app starts, tells you how much it freed, and is off unless you turn it on. Imported patch files and downloaded apps are kept.
+
+### Fixed
+
+- **Delete CLI & Patch Assets now frees the space.** It left the tool cache behind, which could be hundreds of megabytes. It now clears it too and shows how much you will get back before you confirm.
+- **Imported patch files are no longer deleted by that button.** They cannot be downloaded again, so they are now kept, along with the tool they need.
+- **Root users are warned before deleting downloaded apps** that remounting them later means downloading and patching again.
+
 ## [v1.16.5] — Reseam engine 1.7.0
 
 ### Added

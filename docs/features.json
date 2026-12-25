@@ -215,6 +215,14 @@
       "category": "patching",
       "summary": "Configure switch for .mpp sources: the patcher removes unused CPU architectures after patching instead of Optimize Libs rewriting the app first, so it works on the original file. In Root mode it is on whenever Optimize Libs is on, so the stock app that root mounting installs stays whole. Reseam sources ignore it.",
       "requires": []
+    },
+    {
+      "id": "storage-cleanup",
+      "title": "Storage cleanup",
+      "since": "v1.17.0",
+      "category": "experience",
+      "summary": "The storage cleaner removes downloaded tools and patches and shows how much space you get back, keeping imported patch files. Auto Cleanup in Configure can do it for you at startup, removing only what you have not used for 3, 7, 14 or 30 days.",
+      "requires": []
     }
   ]
 }
