@@ -223,6 +223,14 @@
       "category": "experience",
       "summary": "The storage cleaner removes downloaded tools and patches and shows how much space you get back, keeping imported patch files. Auto Cleanup in Configure can do it for you at startup, removing only what you have not used for 3, 7, 14 or 30 days.",
       "requires": []
+    },
+    {
+      "id": "patch-notes",
+      "title": "Readable patch notes",
+      "since": "v1.17.1",
+      "category": "sources",
+      "summary": "Before downloading, a popup shows the source's release notes, with long web addresses hidden so they are easy to read on a phone.",
+      "requires": []
     }
   ]
 }

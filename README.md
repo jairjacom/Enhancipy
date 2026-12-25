@@ -45,6 +45,7 @@ you allow it, installs the result. You never leave Termux.
 | **Always picks a release it can run** | For every source, EnhanciPy picks the newest release that has a patch file it can run, and shows that version in the source list. A source whose newest release is in a format EnhanciPy does not support yet no longer breaks: it falls back to its previous usable release. | Nothing extra | v1.12.3 |
 | **Reseam sources (Anddea v5)** | Patch with Reseam bundles, the format Anddea's newest releases use. A source's signer key is shown and trusted the first time, and a changed key is refused. The patch list comes from the bundle, and after patching you see how many of your choices were applied. Configure, Runtime Dependencies checks that Java and the engine are ready. | Nothing extra | v1.13.0 |
 | **Sources on Forgejo hosts (MadKarma)** | A source can live on a Forgejo site such as git.reseam.app, not only GitHub. Paste the repository link when you add a source. MadKarma's patches come ready-made as a starter source. Your GitHub token is never sent to another site, and files from any other site are refused. | Nothing extra | v1.14.0 |
+| **Readable patch notes** | Before downloading, a popup shows the source's release notes, with long web addresses hidden so they are easy to read on a phone. | Nothing extra | v1.17.1 |
 
 ### Getting the app
 
