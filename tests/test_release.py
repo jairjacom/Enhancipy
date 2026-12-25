@@ -14,7 +14,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "release.py"
 GH = """#!{bash}
 echo "$@" >> "$GH_LOG"
 if [ "$1 $2" = "pr merge" ]; then
-  git push -q origin "$3:main" && git push -q origin --delete "$3"
+  git push -q --no-verify origin "$3:main" && git push -q --no-verify origin --delete "$3"
 fi
 """
 
@@ -62,8 +62,17 @@ def _release(tmp_path, *args):
 def test_release_merges_tags_and_publishes(repo):
     work = repo / "work"
     (work / "docs" / "features.json").write_text("[1]\n", encoding="utf-8")
+    # The script has just run the tests, so the pre-push hook must not run them again.
+    hooks = repo / "hooks"
+    hooks.mkdir()
+    (hooks / "pre-push").write_text(
+        f"#!{shutil.which('bash')}\nwhile read -r ref _; do echo \"$ref\" >> \"{repo / 'hook.log'}\"; done\n",
+        encoding="utf-8")
+    (hooks / "pre-push").chmod(0o755)
+    _git(work, "config", "core.hooksPath", str(hooks))
     result = _release(repo, "1.0.1", "Fixes", str(repo / "notes.md"))
     assert result.returncode == 0, result.stderr
+    assert "refs/heads/chore/" not in (repo / "hook.log").read_text(encoding="utf-8")
     assert (work / "CHANGELOG.md").read_text(encoding="utf-8").startswith(
         "# EnhanciPy Changelog\n\n## [v1.0.1] — Fixes\n\n### Fixed\n\n- A thing.\n\n## [v1.0.0]")
     head = _git(work, "rev-parse", "HEAD").strip()
