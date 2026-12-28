@@ -1,5 +1,11 @@
 # EnhanciPy Changelog
 
+## [v1.17.3] — Reseam engine 1.7.1
+
+### Added
+
+- **Newer Reseam engine.** Reseam sources now patch with engine 1.7.1 instead of 1.7.0. EnhanciPy downloads it the first time you patch after updating. If a build fails because of the engine, turn on Previous Reseam Engine in Configure to retry with the last one.
+
 ## [v1.17.2] — Complete patch log
 
 ### Fixed
