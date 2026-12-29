@@ -168,6 +168,17 @@ class TestFirstAndSecondRun(RuntimeCase):
         self.assertEqual(len(builds), 1)
         self.assertEqual(len(self.calls("javac")), 3)
 
+    def test_launcher_is_compiled_with_the_sources_for_the_engine_version(self):
+        for engine, api, other in (("1.7.1", "api-1.0", "api-1.8"), ("1.8.0", "api-1.8", "api-1.0"),
+                                   ("1.10.0", "api-1.8", "api-1.0")):
+            with self.subTest(engine=engine):
+                self.log.write_text("")
+                self.assertTrue(self.runtime(pin=make_pin(self.files, engine=engine)).health().ok)
+                command = self.calls("javac")[0]
+                self.assertIn(f"/{api}/", command)
+                self.assertNotIn(f"/{other}/", command)
+                self.assertIn("Main.java", command)
+
     def test_changed_pin_hash_for_the_same_engine_fetches_again(self):
         self.rt.health()
         self.files["https://repo.example/app/reseam/patch/1.0.0/patch-1.0.0.jar"] = b"patch-sdk-rebuilt"
@@ -382,7 +393,7 @@ class TestRepoPinAndLauncher(unittest.TestCase):
         self.assertIn("NOT Reseam", notice)
         binaries = [p for p in launcher.rglob("*") if p.is_file() and p.suffix in {".jar", ".so", ".aar", ".class", ".dex"}]
         self.assertEqual(binaries, [])
-        for src in reseam_runtime.LAUNCHER_SRC.rglob("*.java"):
+        for src in launcher.rglob("*.java"):
             self.assertIn("GNU Affero General Public License", src.read_text())
 
     def test_launcher_exit_codes_match_the_python_enum(self):
