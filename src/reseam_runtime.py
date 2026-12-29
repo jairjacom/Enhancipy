@@ -293,10 +293,16 @@ class ReseamRuntime:
 
     # --------------------------------------------------------------- launcher
 
+    def _launcher_sources(self) -> List[Path]:
+        """The shared sources plus the one directory that matches this engine's SDK signatures."""
+        engine = tuple(int(part) for part in self.pin["engine"].split("."))
+        api = LAUNCHER_SRC.parent / ("api-1.8" if engine >= (1, 8, 0) else "api-1.0")
+        return sorted(LAUNCHER_SRC.rglob("*.java")) + sorted(api.rglob("*.java"))
+
     def _launcher_id(self) -> str:
         digest = hashlib.sha256()
-        for src in sorted(LAUNCHER_SRC.rglob("*.java")):
-            digest.update(str(src.relative_to(LAUNCHER_SRC)).encode() + b"\0" + src.read_bytes())
+        for src in self._launcher_sources():
+            digest.update(str(src.relative_to(LAUNCHER_SRC.parent)).encode() + b"\0" + src.read_bytes())
         return digest.hexdigest()[:12]
 
     def ensure_launcher(
@@ -320,7 +326,7 @@ class ReseamRuntime:
                 cmd = [
                     javac, "--release", str(self.pin["min_java"]), "-d", str(classes),
                     "-cp", os.pathsep.join(map(str, self.classpath(d))),
-                    *map(str, sorted(LAUNCHER_SRC.rglob("*.java"))),
+                    *map(str, self._launcher_sources()),
                 ]
                 code, out_text, err_text = _run(cmd, 180)
                 if code != 0:

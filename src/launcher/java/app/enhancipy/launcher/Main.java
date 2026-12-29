@@ -26,7 +26,6 @@ import app.reseam.sdk.InstallMethod;
 import app.reseam.sdk.LogLevel;
 import app.reseam.sdk.PatchOutcome;
 import app.reseam.sdk.PatchOutput;
-import app.reseam.sdk.PatchPreset;
 import app.reseam.sdk.PatchRef;
 import app.reseam.sdk.PatchRequest;
 import app.reseam.sdk.PatchResult;
@@ -212,9 +211,8 @@ public final class Main {
         SigningIdentity signing = new SigningIdentity.Pkcs12(
                 args.required("signing-p12"), args.required("signing-password"));
 
-        // Only the ids EnhanciPy sends are enabled; the bundle's own presets are not used.
-        PatchSelection selection = new PatchSelection(
-                PatchPreset.NONE, args.all("enable"), args.all("disable"),
+        PatchSelection selection = Selections.of(
+                args.all("enable"), args.all("disable"),
                 options(args, apk, bundle, abi, trust), args.flag("ignore-versions"));
 
         PatchRequest request = new PatchRequest(
